@@ -1,0 +1,75 @@
+// Robot designs (500 g class, like Season 01 of the real challenge: 500 g, 20 x 20 x 20 cm).
+// Units: metres, kilograms, seconds, volts, amps, °C. Body origin = centre of mass. +X forward, +Y up, +Z right.
+// Every part is a real component with its own state: no hit points.
+//   drive motor (per wheel): DC gearmotor, K [V·s/rad] at the wheel, R [ohm], efficiency, heat capacity C [J/K], cooling G [W/K]
+//   weapon motor: brushless outrunner modelled as a DC motor at the weapon shaft, ESC current limit
+//   battery: 2S LiPo, capacity [Ah], internal resistance [ohm]
+//   armor: energy [J] each face can soak up before it is torn off
+export const BATTERY_2S_650 = { cells: 2, ah: 0.65, R: 0.032, C: 30, G: 0.2 };
+
+export const DESIGNS = {
+  fang: {
+    key: 'fang', name: 'FANG', weaponName: 'BAR SPINNER', blurb: 'Horizontal bar spinner. Huge hits to the side of anything that comes close. Spins up in about a second.',
+    mass: 0.5, dims: [0.17, 0.044, 0.15],
+    shapes: [
+      { type: 'box', tag: 'chassis', c: [-0.012, 0, 0], h: [0.066, 0.021, 0.046], mu: 0.32, e: 0.15 },
+      { type: 'box', tag: 'rail', c: [-0.022, 0, -0.071], h: [0.05, 0.015, 0.004], mu: 0.32, e: 0.2 },
+      { type: 'box', tag: 'rail', c: [-0.022, 0, 0.071], h: [0.05, 0.015, 0.004], mu: 0.32, e: 0.2 },
+      { type: 'cyl', tag: 'weapon', c: [0.06, 0, 0], axis: 'y', r: 0.085, hh: 0.004, mu: 0.3, e: 0.2 },
+    ],
+    wheels: [
+      { id: 'L', hub: [-0.035, 0, -0.058] },
+      { id: 'R', hub: [-0.035, 0, 0.058] },
+    ],
+    wheelR: 0.03, wheelW: 0.018,
+    drive: { K: 0.0673, R: 3.7, eta: 0.7, Imax: 3, C: 6, G: 0.06 },          // N20-class gearmotor, ~1000 rpm at 7.4 V
+    weapon: { type: 'hspin', c: [0.06, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 1000, R: 0.12, Ilim: 30, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },
+    armor: { front: 32, back: 38, left: 40, right: 40, top: 28, bottom: 25 },
+    parts: { battery: [-0.05, 0, 0], rx: [-0.01, 0, 0.022], wmotor: [0.06, 0, 0] },
+    color: '#c9ced6',
+  },
+  thumper: {
+    key: 'thumper', name: 'THUMPER', weaponName: 'DRUM', blurb: 'Vertical drum. Hits low and throws robots up and over. Reverses the drum by itself when flipped.',
+    mass: 0.5, dims: [0.17, 0.044, 0.15],
+    shapes: [
+      { type: 'box', tag: 'chassis', c: [-0.022, 0, 0], h: [0.06, 0.021, 0.04], mu: 0.32, e: 0.15 },
+      { type: 'box', tag: 'rail', c: [-0.008, 0, -0.07], h: [0.07, 0.015, 0.004], mu: 0.32, e: 0.2 },
+      { type: 'box', tag: 'rail', c: [-0.008, 0, 0.07], h: [0.07, 0.015, 0.004], mu: 0.32, e: 0.2 },
+      { type: 'cyl', tag: 'weapon', c: [0.078, 0, 0], axis: 'z', r: 0.027, hh: 0.036, mu: 0.3, e: 0.2 },
+    ],
+    wheels: [
+      { id: 'LF', hub: [0.03, 0, -0.056] }, { id: 'LR', hub: [-0.05, 0, -0.056] },
+      { id: 'RF', hub: [0.03, 0, 0.056] }, { id: 'RR', hub: [-0.05, 0, 0.056] },
+    ],
+    wheelR: 0.03, wheelW: 0.016,
+    drive: { K: 0.0673, R: 3.7, eta: 0.7, Imax: 3, C: 6, G: 0.06 },
+    weapon: { type: 'drum', c: [0.078, 0, 0], axis: [0, 0, 1], r: 0.027, I: 3.3e-5, wFree: 2400, R: 0.07, Ilim: 30, eta: 0.88, teeth: 2, C: 12, G: 0.25, width: 0.072 },
+    armor: { front: 45, back: 38, left: 38, right: 38, top: 28, bottom: 25 },
+    parts: { battery: [-0.055, 0, 0], rx: [-0.02, 0, 0.02], wmotor: [0.02, 0, 0] },
+    color: '#c9ced6',
+  },
+  doorstop: {
+    key: 'doorstop', name: 'DOORSTOP', weaponName: 'HINGED WEDGE', blurb: 'No weapon, all muscle. Strong 4WD, thick armor and a low hinged wedge that drops to the floor either way up.',
+    mass: 0.5, dims: [0.175, 0.044, 0.124],
+    shapes: [
+      { type: 'box', tag: 'chassis', c: [-0.015, 0, 0], h: [0.062, 0.021, 0.062], mu: 0.32, e: 0.12 },
+      { type: 'box', tag: 'wedge', c: [0, 0, 0], h: [0.033, 0.0025, 0.062], mu: 0.22, e: 0.1 },
+    ],
+    wedge: { hinge: [0.047, 0.0185], tip: [0.11, 0.0272] },
+    wheels: [
+      { id: 'LF', hub: [0.03, 0, -0.048] }, { id: 'LR', hub: [-0.045, 0, -0.048] },
+      { id: 'RF', hub: [0.03, 0, 0.048] }, { id: 'RR', hub: [-0.045, 0, 0.048] },
+    ],
+    wheelR: 0.03, wheelW: 0.016,
+    drive: { K: 0.09, R: 3.2, eta: 0.7, Imax: 3, C: 7, G: 0.07 },           // slower, stronger gearmotors
+    weapon: null,
+    armor: { front: 130, back: 70, left: 85, right: 85, top: 55, bottom: 40 },
+    parts: { battery: [-0.045, 0, 0], rx: [-0.01, 0, 0.025] },
+    color: '#c9ced6',
+  },
+};
+export const DESIGN_KEYS = Object.keys(DESIGNS);
+
+export const ARENA = { half: 1.2, wall: 0.6, roof: 0.8 };      // 2.4 x 2.4 m box, polycarbonate walls with a steel kick plate
+export const FIGHT_TIME = 180;                                 // seconds; then the judges decide
+export const COUNT_OUT = 10;                                   // the one rule: 10 s unable to move under control = out

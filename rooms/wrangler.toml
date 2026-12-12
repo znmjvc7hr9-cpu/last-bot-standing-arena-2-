@@ -1,0 +1,14 @@
+# Worker with the Durable Object for online rooms (signalling + relay).
+# Deployed from this folder (Cloudflare dashboard: Workers & Pages -> Create -> Import a repository, root directory "rooms").
+name = "lbs-arena2-rooms"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# SQLite-backed Durable Objects work on the free Workers plan
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

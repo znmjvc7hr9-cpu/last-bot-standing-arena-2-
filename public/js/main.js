@@ -1,0 +1,314 @@
+// Last Bot Standing: Arena 2 — menus and game loop.
+import { Match, DT } from './sim/match.js';
+import { Bot } from './sim/ai.js';
+import { DESIGNS, DESIGN_KEYS } from './sim/designs.js';
+import { View3D } from './game/render.js';
+import { Hud } from './game/hud.js';
+import { Sound } from './game/audio.js';
+import * as input from './game/input.js';
+import { Net, SnapBuffer, newCode } from './game/net.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const ui = $('#ui');
+const store = { get(k, d) { try { const v = localStorage.getItem('lbs2.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('lbs2.' + k, JSON.stringify(v)); } catch (e) { /* */ } } };
+
+const params = new URLSearchParams(location.search);
+let view3d;
+try { view3d = new View3D($('#cv'), { quality: params.get('q') || store.get('quality', 'high') }); }
+catch (e) { ui.innerHTML = '<div class="screen dim"><div class="panel"><h2>WEBGL IS <span>OFF</span></h2><p>This game needs a browser with WebGL (3D graphics). Try Chrome, Edge, Firefox or Safari, and turn on hardware acceleration.</p></div></div>'; throw e; }
+const hud = new Hud($('#hud'));
+const sound = new Sound(); sound.setOn(store.get('sound', true));
+window.addEventListener('pointerdown', () => sound.start(), { capture: true });
+window.addEventListener('keydown', () => sound.start(), { capture: true });
+
+// ------------------------------------------------------------------ game state
+const G = {
+  mode: 'demo',          // demo | bot | duo | host | guest
+  match: null, bots: [], ctrl: [], you: [], names: [],
+  paused: false, acc: 0, slow: 0, lastSnap: 0, buf: null, net: null, guestIn: { thr: 0, turn: 0, weapon: false },
+  setup: null, overShown: false, lastIntro: -1, view: null,
+};
+window.__G = G;   // for tests
+// tests: run the simulation n steps without waiting for frames (software GL in CI is very slow)
+window.__Bot = Bot; window.__V = () => view3d;
+window.__step = (n) => { const m = G.match; if (!m) return; for (let i = 0; i < n; i++) { G.ctrl.forEach((c, k) => { if (c === 'net') Object.assign(m.robots[k].input, G.guestIn); else if (c !== 'bot' && window.__in) Object.assign(m.robots[k].input, window.__in[k] || {}); }); G.bots.forEach((b) => b && b.update(DT)); m.step(); } };
+
+function startMatch(setup) {
+  // setup: { robots:[k,k], names:[a,b], ctrl:['p1'|'solo'|'p2'|'bot'|'net'], level, seed, you:[idx] }
+  G.setup = setup;
+  G.match = new Match({ robots: setup.robots, names: setup.names, seed: setup.seed || (Math.random() * 1e9) | 0, intro: setup.intro ?? 3 });
+  G.ctrl = setup.ctrl; G.you = setup.you || []; G.names = setup.names;
+  G.bots = setup.ctrl.map((c, i) => (c === 'bot' ? new Bot(G.match, i, setup.level || 'normal') : null));
+  G.acc = 0; G.slow = 0; G.paused = false; G.overShown = false; G.lastIntro = -1; G.buf = null;
+  view3d.setRobots(setup.robots.map((k, i) => ({ k, team: i })));
+  hud.clear(); hud.root.classList.toggle('hidden', G.mode === 'demo');
+  input.resetWeapons();
+  input.setEnabled(G.mode !== 'demo');
+  if (G.mode !== 'demo') sound.robots(2); else sound.stopRobots();
+  helpText();
+}
+function guestStart(setup) {
+  G.setup = setup; G.match = null; G.buf = new SnapBuffer(); G.you = [1]; G.names = setup.names; G.overShown = false; G.lastIntro = -1;
+  view3d.setRobots(setup.robots.map((k, i) => ({ k, team: i })));
+  hud.clear(); hud.root.classList.remove('hidden');
+  input.resetWeapons(); input.setEnabled(true); sound.robots(2); helpText();
+}
+function helpText() {
+  const c = G.mode;
+  const k1 = '<b>W A S D</b> DRIVE · <b>SPACE</b> WEAPON ON/OFF', k2 = '<b>ARROWS</b> DRIVE · <b>ENTER</b> WEAPON';
+  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>ESC</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · ${c === 'bot' ? '<b>ESC</b> PAUSE' : '<b>ESC</b> LEAVE'}`);
+}
+
+function handleFx(list) {
+  for (const e of list) {
+    if (e.k === 'hit') { view3d.fxEvent(e); if (G.mode !== 'demo') sound.hit(e.E, e.kind); if (e.E > 45 && (G.mode === 'bot' || G.mode === 'duo')) G.slow = 0.6; }
+    else if (e.k === 'log') { if (G.mode !== 'demo') hud.log(e, G.names); }
+    else if (e.k === 'go') { hud.big('FIGHT!', '', 900); if (G.mode !== 'demo') sound.horn(); }
+    else if (e.k === 'over') { if (G.mode === 'demo') setTimeout(() => G.mode === 'demo' && demo(), 4000); else setTimeout(() => showResult(e), 2200); }
+  }
+}
+
+// ------------------------------------------------------------------ loop
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const m = G.match;
+  let view = null;
+  if (G.mode === 'guest') {
+    view = G.buf && G.buf.get(0.1);
+    if (view) {
+      // send my stick 30 times a second
+      if (now - G.lastSnap > 33) { G.lastSnap = now; const i = input.read('solo'); G.net && G.net.send({ k: 'in', ...i }, false); }
+    }
+  } else if (m) {
+    if (!G.paused) {
+      // read players
+      G.ctrl.forEach((c, i) => {
+        if (c === 'p1' || c === 'p2' || c === 'solo') Object.assign(m.robots[i].input, input.read(c === 'p1' ? 0 : c === 'p2' ? 1 : 'solo'));
+        else if (c === 'net') Object.assign(m.robots[i].input, G.guestIn);
+      });
+      let scale = 1; if (G.slow > 0) { G.slow -= dt; scale = 0.3; }
+      G.acc += dt * scale;
+      let n = 0;
+      while (G.acc >= DT && n < 14) { G.bots.forEach((b) => b && b.update(DT)); m.step(); G.acc -= DT; n++; }
+      if (n >= 14) G.acc = 0;
+    }
+    view = m.view();
+    const fx = m.takeFx();
+    handleFx(fx);
+    if (G.mode === 'host' && G.net) {
+      if (fx.length) G.net.send({ k: 'fx', l: fx.map(slimFx) }, true);
+      if (now - G.lastSnap > 33) { G.lastSnap = now; G.net.send({ k: 'snap', v: slimView(view) }, false); }
+    }
+  }
+  if (view) {
+    G.view = view;
+    if (view.st === 'intro') { const n = Math.ceil(view.intro - view.t); if (n !== G.lastIntro && n > 0) { G.lastIntro = n; if (G.mode !== 'demo') sound.beep(660, 0.12, 0.15); } }
+    view3d.apply(view);
+    view3d.frame(view, dt, G.you[0] ?? 0);
+    if (G.mode !== 'demo') { hud.update(view, G.you); sound.update(view); }
+  } else view3d.frame({ r: [] }, dt, 0);
+}
+const r4 = (x) => Math.round(x * 1e4) / 1e4;
+function slimView(v) { return { ...v, r: v.r.map((s) => ({ ...s, p: s.p.map(r4), q: s.q.map(r4) })), d: v.d.map((d) => ({ ...d, p: d.p.map(r4), q: d.q.map(r4) })) }; }
+function slimFx(e) { const o = { ...e }; if (o.p) o.p = { x: r4(o.p.x), y: r4(o.p.y), z: r4(o.p.z) }; if (o.n) o.n = { x: r4(o.n.x), y: r4(o.n.y), z: r4(o.n.z) }; return o; }
+
+// ------------------------------------------------------------------ menus
+function screen(html, cls = 'dim') { ui.innerHTML = `<div class="screen ${cls}">${html}</div>`; const b = ui.querySelector('[autofocus]') || ui.querySelector('.btn.y'); if (b) setTimeout(() => b.focus(), 30); return ui.firstChild; }
+function closeUi() { ui.innerHTML = ''; }
+
+function demo() {
+  G.mode = 'demo'; if (G.net) { G.net.close(); G.net = null; }
+  const pick = () => DESIGN_KEYS[Math.floor(Math.random() * DESIGN_KEYS.length)];
+  let a = pick(), b = pick(); if (a === 'doorstop' && b === 'doorstop') b = 'fang';
+  startMatch({ robots: [a, b], names: [DESIGNS[a].name, DESIGNS[b].name], ctrl: ['bot', 'bot'], level: 'hard', intro: 1.5 });
+  view3d.camMode = 'tv';
+}
+
+function home() {
+  if (G.mode !== 'demo') demo();
+  input.setEnabled(false);
+  const el = screen(`
+    <div class="home">
+      <div class="logo"><span class="a">LAST BOT STANDING</span><span class="b">ARENA 2</span><span class="c">REAL PHYSICS · NO HIT POINTS</span></div>
+      <div class="stripes" style="width:220px"></div>
+      <div class="menu">
+        <button class="btn y big" data-go="bot">FIGHT A BOT <small>1 PLAYER</small></button>
+        <button class="btn red" data-go="duo">2 PLAYERS <small>ONE KEYBOARD</small></button>
+        <button class="btn blue" data-go="online">ONLINE <small>WITH A FRIEND</small></button>
+        <button class="btn ghost" data-go="how">HOW IT WORKS</button>
+      </div>
+      <div class="tag">PROTOTYPE v0.1 · BACKGROUND: TWO BOTS FIGHTING LIVE</div>
+    </div>
+    <div class="corner"><button class="btn ghost sm" data-q>GRAPHICS: ${view3d.quality.toUpperCase()}</button><button class="btn ghost sm" data-s>SOUND: ${sound.on ? 'ON' : 'OFF'}</button></div>`, 'left');
+  el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ({ bot: pickBot, duo: pickDuo, online, how })[b.dataset.go]()));
+  el.querySelector('[data-q]').onclick = (e) => { const q = view3d.quality === 'high' ? 'low' : 'high'; view3d.setQuality(q); store.set('quality', q); e.target.textContent = 'GRAPHICS: ' + q.toUpperCase(); };
+  el.querySelector('[data-s]').onclick = (e) => { sound.setOn(!sound.on); store.set('sound', sound.on); e.target.textContent = 'SOUND: ' + (sound.on ? 'ON' : 'OFF'); };
+}
+
+function stats(k) {
+  const d = DESIGNS[k], V = 8.0;
+  const speed = (V / d.drive.K) * d.wheelR;
+  const push = Math.min(d.wheels.length * (d.drive.K * (V / d.drive.R) * d.drive.eta) / d.wheelR, 0.95 * d.mass * 9.81);
+  const E = d.weapon ? 0.5 * d.weapon.I * Math.pow(d.weapon.wFree * 0.96 * V / 7.4, 2) : 0;
+  const arm = Object.values(d.armor).reduce((a, b) => a + b, 0);
+  return [['TOP SPEED', speed / 4, speed.toFixed(1) + ' m/s'], ['PUSH', push / 5, push.toFixed(1) + ' N'], ['WEAPON', E / 110, d.weapon ? Math.round(E) + ' J' : '—'], ['ARMOR', arm / 600, Math.round(arm) + ' J'], ['DRIVE', d.wheels.length / 4, d.wheels.length + 'WD']];
+}
+function card(k, sel) {
+  const d = DESIGNS[k];
+  return `<button class="card ${sel || ''}" data-k="${k}"><div class="who"></div><div class="wn">${d.weaponName}</div><div class="nm">${d.name}</div><p>${d.blurb}</p>${stats(k).map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.min(1, f) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</button>`;
+}
+
+function pickBot() {
+  let me = store.get('robot', 'fang'), foe = store.get('foe', 'thumper'), lvl = store.get('level', 'normal');
+  const el = screen(`<div class="panel"><div class="spread"><h2>FIGHT A <span>BOT</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
+    <h3>YOUR ROBOT</h3><div class="cards" data-me>${DESIGN_KEYS.map((k) => card(k, k === me ? 'on' : '')).join('')}</div>
+    <h3>BOT ROBOT</h3><div class="row" data-foe>${DESIGN_KEYS.map((k) => `<button class="chip ${k === foe ? 'on' : ''}" data-k="${k}">${DESIGNS[k].name}</button>`).join('')}<button class="chip" data-k="random">RANDOM</button></div>
+    <h3>BOT LEVEL</h3><div class="row" data-lvl>${['easy', 'normal', 'hard'].map((k) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${k}</button>`).join('')}</div>
+    <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
+  const group = (sel, set) => el.querySelectorAll(sel + ' [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); set(b.dataset.k); }));
+  group('[data-me]', (k) => (me = k)); group('[data-foe]', (k) => (foe = k)); group('[data-lvl]', (k) => (lvl = k));
+  el.querySelector('[data-back]').onclick = home;
+  el.querySelector('[data-go]').onclick = () => {
+    store.set('robot', me); store.set('foe', foe); store.set('level', lvl);
+    const f = foe === 'random' ? DESIGN_KEYS[Math.floor(Math.random() * 3)] : foe;
+    G.mode = 'bot'; closeUi();
+    startMatch({ robots: [me, f], names: ['YOU', 'BOT · ' + DESIGNS[f].name], ctrl: ['solo', 'bot'], level: lvl, you: [0] });
+  };
+}
+
+function pickDuo() {
+  let a = store.get('robot', 'fang'), b = store.get('robot2', 'thumper');
+  const el = screen(`<div class="panel"><div class="spread"><h2>2 PLAYERS · <span>ONE KEYBOARD</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
+    <p>RED drives with <b>W A S D</b> and switches the weapon with <b>SPACE</b>. BLUE drives with the <b>ARROWS</b> and uses <b>ENTER</b>. Two gamepads work too.</p>
+    <h3 style="color:var(--red)">RED · PLAYER 1</h3><div class="cards" data-a>${DESIGN_KEYS.map((k) => card(k, k === a ? 'on' : '')).join('')}</div>
+    <h3 style="color:var(--blue)">BLUE · PLAYER 2</h3><div class="cards" data-b>${DESIGN_KEYS.map((k) => card(k, k === b ? 'on p2' : '')).join('')}</div>
+    <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
+  const group = (sel, set, cls) => el.querySelectorAll(sel + ' [data-k]').forEach((x) => (x.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((y) => y.classList.remove('on', 'p2')); x.classList.add('on'); if (cls) x.classList.add(cls); set(x.dataset.k); }));
+  group('[data-a]', (k) => (a = k)); group('[data-b]', (k) => (b = k), 'p2');
+  el.querySelector('[data-back]').onclick = home;
+  el.querySelector('[data-go]').onclick = () => { store.set('robot', a); store.set('robot2', b); G.mode = 'duo'; closeUi(); startMatch({ robots: [a, b], names: ['RED', 'BLUE'], ctrl: ['p1', 'p2'], you: [0, 1] }); };
+}
+
+function how() {
+  const el = screen(`<div class="panel how"><div class="spread"><h2>HOW IT <span>WORKS</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
+    <p>Arena 2 simulates a real 500 g combat robot fight, like Season 01 of Last Bot Standing. There are <b>no hit points</b>. A robot loses when it can’t move under its own control for <b>10 seconds</b>.</p>
+    <ul>
+      <li><b>Battery.</b> 2S LiPo, 650 mAh. Voltage drops under load (watch it sag when the weapon spins up) and as the charge runs out. Below ~6 V the speed controllers throttle back, below 5 V the receiver browns out. A punctured or overheated pack vents smoke and catches fire.</li>
+      <li><b>Drive motors.</b> One gearmotor per wheel. Pushing at stall pulls lots of current and heats them up. Hot motors lose torque; at ~165 °C they burn out.</li>
+      <li><b>Weapon.</b> A brushless motor spins a bar or drum up to tens of thousands of rpm. The energy stored (in joules) is what hits the other robot. Every hit costs weapon speed; spinning up again costs battery and heat. Switch it off to save power.</li>
+      <li><b>Hits.</b> Faster approach = deeper “bite” = bigger hit. Armor panels soak energy and can be torn off. What gets through breaks what is near the hit: wheels, motors, the battery, the receiver.</li>
+      <li><b>Physics.</b> Grip, weight transfer, wedges getting under each other, robots flipping and driving upside down (controls invert by themselves), gyroscopic tilt from spinning weapons.</li>
+      <li><b>Time.</b> 3 minutes. If both still move, the judges decide on damage and aggression.</li>
+    </ul>
+    <h3>CONTROLS</h3><p><b>W A S D</b> or <b>ARROWS</b> drive · <b>SPACE</b> / <b>ENTER</b> weapon on/off · <b>C</b> camera (TV / overhead / chase) · <b>ESC</b> pause · gamepads: left stick + A.</p></div>`);
+  el.querySelector('[data-back]').onclick = home;
+}
+
+// ------------------------------------------------------------------ online
+function online() {
+  let me = store.get('robot', 'fang');
+  const el = screen(`<div class="panel"><div class="spread"><h2>ONLINE · <span>WITH A FRIEND</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
+    <h3>YOUR ROBOT</h3><div class="cards" data-me>${DESIGN_KEYS.map((k) => card(k, k === me ? 'on' : '')).join('')}</div>
+    <h3>YOUR NAME</h3><input class="txt" data-name maxlength="12" value="${store.get('name', '')}" placeholder="PLAYER">
+    <div class="row" style="margin-top:18px;gap:14px"><button class="btn y big" data-create>CREATE ROOM</button><span class="tag">OR</span><input class="txt" data-code maxlength="5" placeholder="CODE"><button class="btn blue big" data-join>JOIN</button></div>
+    <p style="margin-top:12px">One of you creates a room and tells the other the 5-letter code. The room creator’s computer runs the physics.</p></div>`);
+  el.querySelectorAll('[data-me] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-me] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); me = b.dataset.k; }));
+  el.querySelector('[data-back]').onclick = home;
+  const name = () => (el.querySelector('[data-name]').value.trim().toUpperCase().replace(/[^A-Z0-9 _-]/g, '') || 'PLAYER').slice(0, 12);
+  el.querySelector('[data-create]').onclick = () => { store.set('robot', me); store.set('name', name()); lobby({ create: true, code: newCode(), robot: me, name: name() }); };
+  el.querySelector('[data-join]').onclick = () => { const c = el.querySelector('[data-code]').value.trim().toUpperCase(); if (c.length < 4) return; store.set('robot', me); store.set('name', name()); lobby({ create: false, code: c, robot: me, name: name() }); };
+}
+
+function lobby(o) {
+  if (G.net) G.net.close();
+  const L = { friend: null };
+  const el = screen(`<div class="panel"><div class="spread"><h2>ROOM</h2><button class="btn ghost sm" data-back>← LEAVE</button></div>
+    <div class="code">${o.code}</div><div class="status" data-st>CONNECTING…</div>
+    <table class="tbl"><tr><th>PLAYER</th><th>ROBOT</th><th>CORNER</th></tr>
+      <tr><td data-p0>${o.create ? o.name : '…'}</td><td data-r0>${o.create ? DESIGNS[o.robot].name : ''}</td><td style="color:var(--red)">RED</td></tr>
+      <tr><td data-p1>${o.create ? '…' : o.name}</td><td data-r1>${o.create ? '' : DESIGNS[o.robot].name}</td><td style="color:var(--blue)">BLUE</td></tr></table>
+    <div class="row end" style="margin-top:16px">${o.create ? '<button class="btn y big" data-go disabled>START FIGHT</button>' : '<span class="tag">THE HOST STARTS THE FIGHT</span>'}</div></div>`);
+  const st = (t) => { const s = $('[data-st]'); if (s) s.textContent = t; };
+  el.querySelector('[data-back]').onclick = () => { G.net && G.net.close(); G.net = null; home(); };
+  G.net = new Net({
+    code: o.code, create: o.create, name: o.name, onStatus: st,
+    onPeer: (join) => { if (!join) { L.friend = null; const b = $('[data-go]'); if (b) b.disabled = true; $('[data-p1]') && ($('[data-p1]').textContent = '…'); $('[data-r1]') && ($('[data-r1]').textContent = ''); if (G.mode === 'host') { endOnline('YOUR FRIEND LEFT'); } } },
+    onLink: () => { if (!o.create) G.net.send({ k: 'hello', name: o.name, robot: o.robot }); },
+    onClose: (why) => { if (G.net && G.net.closed) { if (G.mode === 'guest' || G.mode === 'host') endOnline(why === 'host left' ? 'THE HOST LEFT' : 'CONNECTION LOST'); else st(why === 'noroom' ? 'NO ROOM WITH THAT CODE' : why === 'taken' ? 'CODE TAKEN' : 'DISCONNECTED'); } },
+    onApp: (m) => {
+      if (o.create) {
+        if (m.k === 'hello') { L.friend = m; $('[data-p1]').textContent = m.name; $('[data-r1]').textContent = DESIGNS[m.robot] ? DESIGNS[m.robot].name : '?'; const b = $('[data-go]'); if (b) b.disabled = false; G.net.send({ k: 'lobby', host: o.name, robot: o.robot }); }
+        else if (m.k === 'in') G.guestIn = { thr: +m.thr || 0, turn: +m.turn || 0, weapon: !!m.weapon };
+        else if (m.k === 'rematch' && G.mode === 'host' && G.match && G.match.state === 'over') hostStart();
+      } else {
+        if (m.k === 'lobby') { $('[data-p0]') && ($('[data-p0]').textContent = m.host); $('[data-r0]') && ($('[data-r0]').textContent = DESIGNS[m.robot].name); }
+        else if (m.k === 'setup') { G.mode = 'guest'; closeUi(); guestStart(m); }
+        else if (m.k === 'snap' && G.mode === 'guest' && G.buf) G.buf.push(m.v);
+        else if (m.k === 'fx' && G.mode === 'guest') handleFx(m.l);
+      }
+    },
+  });
+  const hostStart = () => {
+    if (!L.friend) return;
+    const setup = { robots: [o.robot, L.friend.robot], names: [o.name, L.friend.name], seed: (Math.random() * 1e9) | 0 };
+    G.mode = 'host'; closeUi();
+    G.net.send({ k: 'setup', ...setup }, true);
+    startMatch({ ...setup, ctrl: ['solo', 'net'], you: [0] });
+  };
+  G.hostStart = hostStart;
+  const go = el.querySelector('[data-go]'); if (go) go.onclick = hostStart;
+}
+function endOnline(text) {
+  if (G.net) { G.net.close(); G.net = null; }
+  const el = screen(`<div class="panel"><h2>${text}</h2><div class="row end"><button class="btn y" data-ok>MENU</button></div></div>`);
+  el.querySelector('[data-ok]').onclick = home;
+  G.match = null; G.mode = 'menu'; input.setEnabled(false); sound.stopRobots();
+}
+
+// ------------------------------------------------------------------ result, pause
+function showResult(r) {
+  if (G.overShown || G.mode === 'demo') return; G.overShown = true;
+  input.setEnabled(false); sound.stopRobots();
+  const names = G.names, w = r.winner;
+  const youWon = G.you.length === 1 ? w === G.you[0] : null;
+  const title = w < 0 ? 'DRAW' : G.mode === 'duo' ? `${names[w]} <span>WINS</span>` : youWon ? 'YOU <span>WIN</span>' : 'YOU <span>LOSE</span>';
+  const s = r.stats;
+  const el = screen(`<div class="panel res"><div class="win" style="color:${w === 0 ? 'var(--red)' : w === 1 ? 'var(--blue)' : 'var(--text)'}">${title}</div>
+    <p style="font-weight:700;letter-spacing:1px;color:var(--text)">${r.text} · ${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</p>
+    <table class="tbl"><tr><th></th><th>WEAPON HITS</th><th>BIGGEST HIT</th><th>DAMAGE DEALT</th><th>AGGRESSION</th></tr>
+    ${[0, 1].map((i) => `<tr><td style="color:${i ? 'var(--blue)' : 'var(--red)'};font-weight:700">${names[i]}</td><td>${s[i].hits}</td><td>${s[i].best} J</td><td>${s[i].dealt} J</td><td>${Math.round(s[i].aggr)} s</td></tr>`).join('')}</table>
+    <h3>WHAT HAPPENED</h3><p>${(G.match ? G.match.logs : []).filter((l) => l.level === 'bad').slice(-5).map((l) => `<b style="color:${l.r ? 'var(--blue)' : 'var(--red)'}">${names[l.r] || ''}</b> ${l.text}`).join('<br>') || 'Clean fight.'}</p>
+    <div class="row end" style="margin-top:16px"><button class="btn ghost" data-menu>MENU</button>${G.mode === 'guest' ? '<button class="btn y" data-again>ASK FOR REMATCH</button>' : '<button class="btn y" data-again>REMATCH</button>'}</div></div>`);
+  el.querySelector('[data-menu]').onclick = () => { if (G.net) { G.net.close(); G.net = null; } home(); };
+  el.querySelector('[data-again]').onclick = () => {
+    if (G.mode === 'host') { G.hostStart && G.hostStart(); }
+    else if (G.mode === 'guest') { G.net && G.net.send({ k: 'rematch' }, true); el.querySelector('[data-again]').textContent = 'WAITING FOR HOST…'; }
+    else { closeUi(); startMatch(G.setup); }
+  };
+}
+function pause() {
+  if (G.mode === 'demo' || !G.match && G.mode !== 'guest') return;
+  if (G.mode === 'host' || G.mode === 'guest') {
+    const el = screen(`<div class="panel"><h2>LEAVE THE <span>FIGHT?</span></h2><p>The fight keeps going while this is open.</p><div class="row end"><button class="btn ghost" data-no>STAY</button><button class="btn red" data-yes>LEAVE</button></div></div>`);
+    el.querySelector('[data-no]').onclick = closeUi; el.querySelector('[data-yes]').onclick = () => { if (G.net) { G.net.close(); G.net = null; } home(); };
+    return;
+  }
+  G.paused = true; input.setEnabled(false);
+  const el = screen(`<div class="panel"><h2>PAUSED</h2><div class="row"><button class="btn y" data-r>RESUME</button><button class="btn" data-re>RESTART</button><button class="btn ghost" data-q>QUIT TO MENU</button></div></div>`);
+  el.querySelector('[data-r]').onclick = () => { closeUi(); G.paused = false; input.setEnabled(true); };
+  el.querySelector('[data-re]').onclick = () => { closeUi(); startMatch(G.setup); };
+  el.querySelector('[data-q]').onclick = home;
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' || (e.code === 'KeyP' && G.mode !== 'duo')) {
+    if (ui.innerHTML && G.paused) { closeUi(); G.paused = false; input.setEnabled(true); return; }
+    if (!ui.innerHTML) pause();
+  }
+  if (e.code === 'KeyC' && !ui.innerHTML) { const order = ['tv', 'top', 'chase']; view3d.camMode = order[(order.indexOf(view3d.camMode) + 1) % 3]; hud.big(view3d.camMode === 'tv' ? 'TV CAMERA' : view3d.camMode === 'top' ? 'OVERHEAD' : 'CHASE CAM', '', 700); setTimeout(() => hud.big(''), 700); }
+});
+
+demo();
+home();
+requestAnimationFrame(loop);

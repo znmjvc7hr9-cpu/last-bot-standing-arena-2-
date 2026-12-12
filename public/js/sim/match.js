@@ -1,0 +1,217 @@
+// A fight: the arena, two robots, the rules. Runs the same in the browser (host / offline) and in Node (tests).
+// state: 'intro' (3-2-1) -> 'fight' -> 'over'. Fixed physics step of 1/240 s.
+import { v3, add, sub, mul, dot, cross, len, norm, clamp, rng, qaxis, qmul, yawOf, angWrap } from './math.js';
+import { World, Body, boxInertia } from './physics.js';
+import { Robot } from './robot.js';
+import { ARENA, FIGHT_TIME, COUNT_OUT } from './designs.js';
+
+export const DT = 1 / 240;
+
+export class Match {
+  // o: { robots: ['fang','thumper'], names: ['P1','BOT'], seed, intro: 3 }
+  constructor(o = {}) {
+    this.rand = rng(o.seed || 12345);
+    this.world = new World();
+    const A = ARENA.half;
+    this.world.addPlane(v3(0, 1, 0), 0, 0.55, 0.05, 'floor');
+    this.world.addPlane(v3(-1, 0, 0), -A, 0.35, 0.3, 'wall');
+    this.world.addPlane(v3(1, 0, 0), -A, 0.35, 0.3, 'wall');
+    this.world.addPlane(v3(0, 0, -1), -A, 0.35, 0.3, 'wall');
+    this.world.addPlane(v3(0, 0, 1), -A, 0.35, 0.3, 'wall');
+    this.world.addPlane(v3(0, -1, 0), -ARENA.roof, 0.3, 0.2, 'roof');
+    const spawns = [{ x: -0.55, z: 0.0, yaw: 0 }, { x: 0.55, z: 0.0, yaw: Math.PI }];
+    this.robots = (o.robots || ['fang', 'thumper']).map((k, i) => {
+      const r = new Robot(this, i, k, spawns[i], i);
+      r.label = (o.names && o.names[i]) || r.name;
+      this.world.add(r.body);
+      return r;
+    });
+    this.t = 0; this.fightT = 0; this.state = 'intro'; this.intro = o.intro ?? 3;
+    this.timeLimit = o.timeLimit ?? FIGHT_TIME;
+    this.logs = []; this.fx = []; this.debrisList = [];
+    this.cool = new Map();
+    this.result = null;
+    this.tick = 0;
+  }
+  get live() { return this.state === 'fight'; }
+  log(robot, text, level = 'info') {
+    const e = { t: +this.t.toFixed(2), r: robot ? robot.idx : -1, text, level };
+    this.logs.push(e); if (this.logs.length > 60) this.logs.shift();
+    this.fx.push({ k: 'log', ...e });
+  }
+
+  step() {
+    const dt = DT;
+    this.t += dt; this.tick++;
+    if (this.state === 'intro' && this.t >= this.intro) { this.state = 'fight'; this.fx.push({ k: 'go' }); }
+    if (this.state === 'fight') this.fightT += dt;
+    for (const r of this.robots) r.pre(dt);
+    const ev = this.world.step(dt);
+    for (const e of ev) this.contact(e);
+    // keep debris count sane
+    if (this.debrisList.length > 26) { const d = this.debrisList.shift(); this.world.remove(d.body); }
+    if (this.tick % 12 === 0) this.rules(dt * 12);
+  }
+
+  // ------------------------------------------------------------------ contacts -> weapon hits, rams, wall slams
+  cooled(key, t) { const last = this.cool.get(key) || -1; if (this.t - last < t) return false; this.cool.set(key, this.t); return true; }
+  contact(e) {
+    const A = e.a.owner, Bb = e.b, B = Bb && Bb.owner;
+    if (!A || e.a.kind !== 'robot') return;
+    if (e.tagA === 'weapon' && A.weapon) {
+      if (!Bb && e.tagB !== 'wall') return;                  // floor / roof scrapes are not hits
+      if (Bb && Bb.kind !== 'robot') return;
+      this.weaponHit(A, B, e);
+      return;
+    }
+    const W = A.weapon;
+    if (B && e.tagB === 'weapon') return;                    // handled from the other robot's side
+    if (B && Bb.kind === 'robot' && e.vn > 0.7 && this.cooled('ram' + A.idx + B.idx, 0.25)) {
+      const mEff = 1 / (1 / A.d.mass + 1 / B.d.mass), E = 0.5 * mEff * e.vn * e.vn * 0.5;
+      const wedgeA = e.tagA === 'wedge', wedgeB = e.tagB === 'wedge';
+      B.damage(E * (wedgeB ? 0.3 : 1), e.p, A); A.damage(E * (wedgeA ? 0.3 : 0.7), e.p, B);
+      B.lastHitBy = { r: A, t: this.t };
+      if (E > 0.3) { this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'ram' }); A.stats.dealt += E * 0.5; }
+    }
+    if (!B && e.tagB === 'wall' && e.vn > 1.4 && this.cooled('wall' + A.idx, 0.3)) {
+      const E = 0.5 * A.d.mass * e.vn * e.vn * 0.35;
+      A.damage(E, e.p, null);
+      this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'wall' });
+      const last = A.lastHitBy; if (last && this.t - last.t < 1.5) last.r.stats.dealt += E;
+    }
+    if (W) { /* noop: weapon contacts are only via its own shape */ }
+  }
+
+  weaponHit(A, B, e) {
+    const W = A.weapon, AB = A.body;
+    if (Math.abs(W.omega) < 60) return;
+    if (!this.cooled('w' + A.idx + (B ? B.idx : 'w'), 0.09)) return;
+    const axis = AB.dirWorld(W.axis), ctr = AB.toWorld(W.c);
+    let r = sub(e.p, ctr); r = sub(r, mul(axis, dot(r, axis)));
+    if (len(r) < W.r * 0.45) return;                           // the hub area does not bite
+    const tip = norm(mul(cross(axis, r), Math.sign(W.omega)));
+    const into = mul(e.n, -1);                                 // from A into B
+    let vClose = 0.15;
+    if (B) vClose = Math.max(0.15, dot(sub(AB.pointVel(e.p), B.body.pointVel(e.p)), into));
+    else vClose = Math.max(0.15, dot(AB.pointVel(e.p), into));
+    const bite = vClose * 2 * Math.PI / (Math.abs(W.omega) * W.teeth);
+    const k = clamp(0.25 + (bite / 0.006) * 0.5, 0.25, 0.8);  // tooth engagement: faster approach = deeper bite = bigger hit
+    const Ew = 0.5 * W.I * W.omega * W.omega, Et = Ew * k;
+    const mA = A.d.mass, mEff = B ? 1 / (1 / mA + 1 / B.d.mass) : mA;
+    const J = Math.sqrt(2 * mEff * Et * (B ? 0.55 : 0.4));
+    const dir = norm(add(mul(tip, 0.8), mul(into, 0.42)));
+    if (B) B.body.applyImpulse(mul(dir, J), e.p);
+    AB.applyImpulse(mul(dir, -J), e.p);
+    const Enew = Math.max(0, Ew - Et * 1.3);
+    W.omega = Math.sign(W.omega) * Math.sqrt(2 * Enew / W.I);
+    W.dmg += Et * 0.0016;
+    if (B) {
+      B.damage(Et * 0.6, e.p, A);
+      B.lastHitBy = { r: A, t: this.t };
+      A.stats.dealt += Et; A.stats.hits++; A.stats.best = Math.max(A.stats.best, Et);
+      if (Et > 25) this.log(A, 'BIG HIT: ' + Math.round(Et) + ' J', 'hit');
+    }
+    this.fx.push({ k: 'hit', p: e.p, n: dir, E: Et, kind: B ? 'weapon' : 'wallspin' });
+  }
+
+  debris(robot, kind, id, p) {
+    const B = robot.body;
+    let shapes, mass, I;
+    if (kind === 'wheel') { shapes = [{ type: 'cyl', tag: 'debris', r: robot.d.wheelR, hh: robot.d.wheelW / 2, q: qaxis(v3(1, 0, 0), Math.PI / 2), mu: 0.8, e: 0.3 }]; mass = 0.02; I = v3(5e-6, 5e-6, 9e-6); }
+    else { shapes = [{ type: 'box', tag: 'debris', h: v3(0.05, 0.0012, 0.035), mu: 0.4, e: 0.25 }]; mass = 0.025; I = boxInertia(0.025, 0.1, 0.0024, 0.07); }
+    const q = kind === 'wheel' ? B.q : qmul(B.q, face2q(id));
+    const d = new Body({ kind: 'debris', mass, inertia: I, pos: { ...p }, q, shapes, linDamp: 0.2, angDamp: 0.8 });
+    d.v = add(B.v, v3((this.rand() - 0.5) * 2, 1 + this.rand() * 1.5, (this.rand() - 0.5) * 2));
+    d.w = v3((this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40);
+    this.world.add(d);
+    const rec = { id: d.id, kind, body: d, team: robot.idx, face: id };
+    this.debrisList.push(rec);
+    this.fx.push({ k: 'detach', r: robot.idx, kind, id });
+  }
+
+  // ------------------------------------------------------------------ rules: 10-second count, time, judges
+  rules(dt) {
+    if (this.state !== 'fight') return;
+    for (const r of this.robots) {
+      const B = r.body, c = r.count;
+      if (!c.anchor) { c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }
+      const moved = len(sub(B.pos, c.anchor)) > 0.05 || Math.abs(angWrap(yawOf(B.q) - c.yaw)) > 0.5;
+      const driving = r.controllable && r.grounded && this.t - r.lastInputT < 0.6 && r.wheels.some((w) => w.on && !w.motor.dead && w.contact);
+      const o0 = this.robots[1 - r.idx], close = len(sub(o0.body.pos, B.pos)) < 0.24;
+      if (driving && close && Math.abs(r.up.y) > 0.5) { c.t = Math.max(0, c.t - dt); c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }   // a shoving match is not "unable to move"
+      else if (moved && driving) { c.t = 0; c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }
+      else if (moved && !driving) { c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); c.t += dt; }
+      else c.t += dt;
+      // aggression: moving towards the other robot
+      const o = this.robots[1 - r.idx];
+      if (driving) { const to = norm(sub(o.body.pos, B.pos)); if (dot(B.v, to) > 0.3) r.stats.aggr += dt; }
+      if (c.t >= COUNT_OUT && !r.out) {
+        r.out = true;
+        r.outWhy = this.why(r);
+        this.log(r, 'COUNTED OUT: ' + r.outWhy, 'bad');
+      }
+    }
+    // referee: robots locked together for 8 s get separated
+    const [ra, rb] = this.robots, gap = len(sub(ra.body.pos, rb.body.pos));
+    const still = Math.hypot(ra.body.v.x, ra.body.v.z) < 0.08 && Math.hypot(rb.body.v.x, rb.body.v.z) < 0.08;
+    this.lockT = gap < 0.26 && still ? (this.lockT || 0) + dt : 0;
+    if (this.lockT > 8) {
+      this.lockT = 0;
+      const d = norm(v3(rb.body.pos.x - ra.body.pos.x, 0, rb.body.pos.z - ra.body.pos.z));
+      ra.body.applyImpulse(mul(add(d, v3(0, 0.25, 0)), -0.9), ra.body.pos); rb.body.applyImpulse(mul(add(mul(d, -1), v3(0, 0.25, 0)), -0.9), rb.body.pos);
+      this.log(null, 'REFEREE: ROBOTS SEPARATED', 'info');
+    }
+    const outs = this.robots.filter((r) => r.out);
+    if (outs.length) return this.finish(outs.length === 2 ? -1 : 1 - outs[0].idx, 'ko', outs.length === 2 ? 'BOTH ROBOTS COUNTED OUT' : outs[0].label + ' COUNTED OUT — ' + outs[0].outWhy);
+    if (this.fightT >= this.timeLimit) {
+      const s = this.robots.map((r) => r.stats.dealt + r.stats.aggr * 1.5 + r.stats.hits * 0.5);
+      const w = Math.abs(s[0] - s[1]) < 1 ? -1 : s[0] > s[1] ? 0 : 1;
+      this.finish(w, 'judges', w < 0 ? 'JUDGES: DRAW' : 'JUDGES DECISION: ' + this.robots[w].label + ' (' + Math.round(Math.max(...s)) + ' : ' + Math.round(Math.min(...s)) + ')');
+    }
+  }
+  why(r) {
+    if (r.bat.state === 'fire') return 'LIPO FIRE';
+    if (r.bat.state === 'dead' || r.bat.soc < 0.01) return 'BATTERY FLAT';
+    if (r.rx.dead) return 'RECEIVER DESTROYED';
+    if (!r.powered) return 'NO POWER';
+    const live = r.wheels.filter((w) => w.on && !w.motor.dead);
+    if (!live.length) return 'NO WORKING DRIVE';
+    if (Math.abs(r.up.y) < 0.35) return 'STUCK ON ITS SIDE';
+    if (!r.grounded) return 'BEACHED (WHEELS OFF THE FLOOR)';
+    return 'NOT MOVING';
+  }
+  finish(winner, how, text) {
+    if (this.state === 'over') return;
+    this.state = 'over';
+    this.result = { winner, how, text, t: +this.fightT.toFixed(1), stats: this.robots.map((r) => ({ ...r.stats, dealt: Math.round(r.stats.dealt), best: Math.round(r.stats.best) })) };
+    this.fx.push({ k: 'over', ...this.result });
+  }
+
+  // ------------------------------------------------------------------ state for the renderer / network
+  view() {
+    return {
+      t: +this.t.toFixed(3), st: this.state, ft: +this.fightT.toFixed(2), tl: this.timeLimit, intro: this.intro,
+      r: this.robots.map((r) => {
+        const B = r.body;
+        return {
+          k: r.key, n: r.label, p: [B.pos.x, B.pos.y, B.pos.z], q: [B.q.x, B.q.y, B.q.z, B.q.w],
+          wa: r.wheels.map((w) => +w.angle.toFixed(3)), won: r.wheels.map((w) => (w.on ? 1 : 0)),
+          wpa: r.weapon ? +r.weapon.angle.toFixed(3) : 0, wpw: r.weapon ? Math.round(r.weapon.omega) : 0,
+          wu: r.wedgeUp, ar: Object.fromEntries(Object.entries(r.armor).map(([k, a]) => [k, a.on ? 1 : 0])),
+          sm: +r.smoke.toFixed(2), fi: r.fire, tm: r.telemetry(), cmd: [+r.cmd.L.toFixed(2), +r.cmd.R.toFixed(2)],
+        };
+      }),
+      d: this.debrisList.map((d) => ({ id: d.id, k: d.kind, tm: d.team, f: d.face, p: [d.body.pos.x, d.body.pos.y, d.body.pos.z], q: [d.body.q.x, d.body.q.y, d.body.q.z, d.body.q.w] })),
+      res: this.result,
+    };
+  }
+  takeFx() { const f = this.fx; this.fx = []; return f; }
+}
+
+function face2q(face) {
+  switch (face) {
+    case 'front': case 'back': return qaxis(v3(0, 0, 1), Math.PI / 2);
+    case 'left': case 'right': return qaxis(v3(1, 0, 0), Math.PI / 2);
+    default: return { x: 0, y: 0, z: 0, w: 1 };
+  }
+}
