@@ -95,7 +95,7 @@ export class Match {
     if (B) vClose = Math.max(0.15, dot(sub(AB.pointVel(e.p), B.body.pointVel(e.p)), into));
     else vClose = Math.max(0.15, dot(AB.pointVel(e.p), into));
     const bite = vClose * 2 * Math.PI / (Math.abs(W.omega) * W.teeth);
-    const k = clamp(0.25 + (bite / 0.006) * 0.5, 0.25, 0.8);  // tooth engagement: faster approach = deeper bite = bigger hit
+    const k = clamp(0.3 + (bite / 0.005) * 0.5, 0.3, 0.85);  // tooth engagement: faster approach = deeper bite = bigger hit
     const Ew = 0.5 * W.I * W.omega * W.omega, Et = Ew * k;
     const mA = A.d.mass, mEff = B ? 1 / (1 / mA + 1 / B.d.mass) : mA;
     const J = Math.sqrt(2 * mEff * Et * (B ? 0.55 : 0.4));
@@ -104,7 +104,7 @@ export class Match {
     AB.applyImpulse(mul(dir, -J), e.p);
     const Enew = Math.max(0, Ew - Et * 1.3);
     W.omega = Math.sign(W.omega) * Math.sqrt(2 * Enew / W.I);
-    W.dmg += Et * 0.0016;
+    W.dmg += Et * (B ? 0.0012 : 0.0005);             // every hit wears the belt / bearings a little, wall hits less
     if (B) {
       B.damage(Et * 0.6, e.p, A);
       B.lastHitBy = { r: A, t: this.t };

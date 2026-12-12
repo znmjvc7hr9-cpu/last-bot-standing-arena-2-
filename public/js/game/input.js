@@ -1,9 +1,9 @@
-// Keyboard and gamepads. P1: W A S D + SPACE (weapon on/off). P2: arrows + ENTER (or right SHIFT / NUMPAD 0).
+// Keyboard and gamepads. P1: W A S D + SPACE (weapon on/off). F is full screen (main.js). P2: arrows + ENTER (or right SHIFT / NUMPAD 0).
 // Gamepad: left stick drives, A / right trigger toggles the weapon. One gamepad = P1, second = P2.
 const down = new Set();
 const toggles = [false, false];
 let onToggle = null;
-const P1W = ['Space', 'KeyF'], P2W = ['Enter', 'NumpadEnter', 'ShiftRight', 'Numpad0', 'Slash'];
+const P1W = ['Space'], P2W = ['Enter', 'NumpadEnter', 'ShiftRight', 'Numpad0', 'Slash'];
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ...P1W, ...P2W]);
 export let enabled = false;
 export function setEnabled(v) { enabled = v; if (!v) down.clear(); }

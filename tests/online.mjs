@@ -28,7 +28,7 @@ await H.p.waitForTimeout(2500);               // a few input packets reach the h
 for (let i = 0; i < 4; i++) { await H.p.evaluate(() => window.__step(240)); await H.p.waitForTimeout(1500); }
 const hv = await H.p.evaluate(() => window.__G.view && window.__G.view.r.map((r) => r.p.map((x) => +x.toFixed(2))));
 const gv = await Gs.p.evaluate(() => window.__G.view && { mode: window.__G.mode, t: window.__G.view.t, r: window.__G.view.r.map((r) => r.p.map((x) => +x.toFixed(2))) });
-const link = await H.p.evaluate(() => window.__G.net && window.__G.net.mode);
+const link = await H.p.evaluate(() => [window.__G.mode, window.__G.net && window.__G.net.mode, document.querySelector('#ui').innerText.slice(0, 120)]);
 console.log('link:', link, '\nhost view:', JSON.stringify(hv), '\nguest view:', JSON.stringify(gv));
 await Gs.p.screenshot({ path: out + '/guest.jpg', quality: 70 });
 await H.p.screenshot({ path: out + '/host.jpg', quality: 70 });

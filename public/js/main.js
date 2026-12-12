@@ -56,7 +56,7 @@ function guestStart(setup) {
 function helpText() {
   const c = G.mode;
   const k1 = '<b>W A S D</b> DRIVE · <b>SPACE</b> WEAPON ON/OFF', k2 = '<b>ARROWS</b> DRIVE · <b>ENTER</b> WEAPON';
-  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>ESC</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · ${c === 'bot' ? '<b>ESC</b> PAUSE' : '<b>ESC</b> LEAVE'}`);
+  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>F</b> FULL SCREEN · <b>ESC</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · <b>F</b> FULL SCREEN · ${c === 'bot' ? '<b>ESC</b> PAUSE' : '<b>ESC</b> LEAVE'}`);
 }
 
 function handleFx(list) {
@@ -103,7 +103,7 @@ function loop(now) {
     }
   }
   if (view) {
-    G.view = view;
+    G.view = view; perfTick(dt);
     if (view.st === 'intro') { const n = Math.ceil(view.intro - view.t); if (n !== G.lastIntro && n > 0) { G.lastIntro = n; if (G.mode !== 'demo') sound.beep(660, 0.12, 0.15); } }
     view3d.apply(view);
     view3d.frame(view, dt, G.you[0] ?? 0);
@@ -141,9 +141,10 @@ function home() {
       </div>
       <div class="tag">PROTOTYPE v0.1 · BACKGROUND: TWO BOTS FIGHTING LIVE</div>
     </div>
-    <div class="corner"><button class="btn ghost sm" data-q>GRAPHICS: ${view3d.quality.toUpperCase()}</button><button class="btn ghost sm" data-s>SOUND: ${sound.on ? 'ON' : 'OFF'}</button></div>`, 'left');
+    <div class="corner"><button class="btn ghost sm" data-fs>FULL SCREEN (F)</button><button class="btn ghost sm" data-q>GRAPHICS: ${view3d.quality.toUpperCase()}</button><button class="btn ghost sm" data-s>SOUND: ${sound.on ? 'ON' : 'OFF'}</button></div>`, 'left');
+  el.querySelector('[data-fs]').onclick = toggleFull;
   el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ({ bot: pickBot, duo: pickDuo, online, how })[b.dataset.go]()));
-  el.querySelector('[data-q]').onclick = (e) => { const q = view3d.quality === 'high' ? 'low' : 'high'; view3d.setQuality(q); store.set('quality', q); e.target.textContent = 'GRAPHICS: ' + q.toUpperCase(); };
+  el.querySelector('[data-q]').onclick = (e) => { const q = view3d.quality === 'high' ? 'low' : 'high'; view3d.setQuality(q); store.set('quality', q); e.target.textContent = 'GRAPHICS: ' + q.toUpperCase(); store.set('qualityPicked', true); };
   el.querySelector('[data-s]').onclick = (e) => { sound.setOn(!sound.on); store.set('sound', sound.on); e.target.textContent = 'SOUND: ' + (sound.on ? 'ON' : 'OFF'); };
 }
 
@@ -308,6 +309,36 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyC' && !ui.innerHTML) { const order = ['tv', 'top', 'chase']; view3d.camMode = order[(order.indexOf(view3d.camMode) + 1) % 3]; hud.big(view3d.camMode === 'tv' ? 'TV CAMERA' : view3d.camMode === 'top' ? 'OVERHEAD' : 'CHASE CAM', '', 700); setTimeout(() => hud.big(''), 700); }
 });
+
+// ------------------------------------------------------------------ full screen, menu keys, automatic graphics level
+function toggleFull() {
+  const d = document;
+  if (!d.fullscreenElement) (d.documentElement.requestFullscreen || d.documentElement.webkitRequestFullscreen || (() => {})).call(d.documentElement);
+  else (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyF' && !(e.target && e.target.tagName === 'INPUT')) { toggleFull(); return; }
+  if (!ui.innerHTML || (e.target && e.target.tagName === 'INPUT' && e.code !== 'Enter' && e.code !== 'Escape')) return;
+  const items = [...ui.querySelectorAll('.btn:not(:disabled), .chip, .card, input')].filter((x) => x.offsetParent !== null);
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement);
+  const step = (k) => { e.preventDefault(); const n = items[(Math.max(0, i) + k + items.length) % items.length]; n.focus(); };
+  if (e.code === 'ArrowDown' || e.code === 'ArrowRight') step(i < 0 ? 0 : 1);
+  else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') step(i < 0 ? 0 : -1);
+  else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && document.activeElement && document.activeElement.tagName === 'INPUT') { const go = ui.querySelector('[data-join], [data-go]'); if (go && document.activeElement.matches('[data-code]')) { e.preventDefault(); go.click(); } }
+  else if ((e.code === 'Escape' || e.code === 'Backspace') && !G.paused) { const back = ui.querySelector('[data-back], [data-menu], [data-no]'); if (back) { e.preventDefault(); back.click(); } }
+});
+// graphics: if a fight runs below ~35 fps on HIGH, drop to LOW once (unless the player picked a level)
+const perf = { n: 0, t: 0, done: !!store.get('qualityPicked', false) || params.has('q') };
+function perfTick(dt) {
+  if (perf.done || G.mode === 'demo' || view3d.quality !== 'high') return;
+  perf.n++; perf.t += dt;
+  if (perf.t > 4) {
+    perf.done = true;
+    if (perf.n / perf.t < 35) { view3d.setQuality('low'); store.set('quality', 'low'); hud.big('', ''); hud.log({ r: -1, text: 'SLOW FRAME RATE: GRAPHICS SET TO LOW (MENU → GRAPHICS TO CHANGE)', level: 'warn' }, G.names); }
+  }
+}
+window.__perfTick = perfTick;
 
 demo();
 home();

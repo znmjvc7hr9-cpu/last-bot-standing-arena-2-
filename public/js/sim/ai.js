@@ -69,6 +69,12 @@ export class Bot {
       const A = 1.2;
       const nearWall = Math.max(Math.abs(B.pos.x), Math.abs(B.pos.z)) > A - 0.2;
       if (nearWall && W && dist > 0.4) thr = Math.min(thr, 0.5);
+      // spinners: don't plough the weapon into the wall when the target isn't there
+      const ahead = add(B.pos, mul(fwdW, 0.3));
+      if (W && dist > 0.35 && Math.max(Math.abs(ahead.x), Math.abs(ahead.z)) > A - 0.08) {
+        const toC = angWrap(heading(sub(v3(0, 0, 0), B.pos)) - myH);
+        turn = clamp(-toC * 2.5, -1, 1); thr = Math.min(thr, 0.35);
+      }
     }
     this.out = { thr, turn, weapon };
     Object.assign(inp, this.out);

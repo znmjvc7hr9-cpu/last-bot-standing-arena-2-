@@ -105,7 +105,11 @@ export class Robot {
     // electronics: brownout, glitches, dead receiver
     const rx = this.rx;
     if (rx.brown > 0) rx.brown -= dt;
-    if (this.bat.V < 5.0 && this.powered && rx.brown <= 0) { rx.brown = 0.5; this.log('brown', 'BATTERY SAG: RECEIVER BROWNED OUT', 'warn'); this.flags.brown = 0; }
+    if (this.bat.V < 4.4 && this.powered && rx.brown <= 0) {
+      rx.brown = 0.5;
+      if (this.m.t - (this.lastBrown || -9) > 4) this.m.log(this, 'BATTERY SAG: RECEIVER BROWNED OUT', 'warn');
+      this.lastBrown = this.m.t;
+    }
     if (rx.drop > 0) rx.drop -= dt;
     else if (rx.dmg > 0.25 && this.m.rand() < rx.dmg * rx.dmg * 0.012) { rx.drop = 0.12 + this.m.rand() * 0.35; this.log('glitch', 'RADIO GLITCHING: LOOSE WIRE', 'warn'); }
     const ctrl = this.controllable && rx.drop <= 0 && this.m.live;
@@ -186,7 +190,11 @@ export class Robot {
         const tgt = W.dir * W.wFree * 1.2;
         const u = clamp((tgt - W.omega) / (W.wFree * 0.15), -1, 1);
         let I = (u * V - mot.K * W.omega) / mot.R;
-        I = clamp(I, -mot.Ilim * lvc, mot.Ilim * lvc);
+        // the ESC holds back so the pack doesn't sag below ~5.8 V (otherwise the receiver would brown out)
+        const bat = this.bat, Rint = bat.R * (1 + bat.dmg * 4);
+        const room = Math.max(0, (bat.cells * cellOCV(bat.soc) - 5.8) / Rint - Ibat);
+        const lim = Math.min(mot.Ilim * lvc, room);
+        I = clamp(I, -lim, lim);
         mot.I = I;
         Ibat += Math.max(0, u * I) + Math.abs(I) * 0.06;
       }
@@ -259,7 +267,7 @@ export class Robot {
     const arm = this.armor[face];
     let soak = 0;
     if (arm.on) {
-      soak = Math.min(E * 0.6, arm.J);
+      soak = Math.min(E * 0.5, arm.J);
       arm.J -= soak * 0.8 + E * 0.1;
       if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, face.toUpperCase() + ' ARMOR TORN OFF', 'bad'); this.m.debris(this, 'plate', face, p); }
     }
@@ -276,11 +284,11 @@ export class Robot {
     if (pass <= 0.05) return;
     // energy that gets through spreads to the parts near the hit (the frame takes a share)
     const parts = [];
-    for (const w of this.wheels) parts.push({ k: 'motor', ref: w, pos: add(w.hub, v3(0, 0, -Math.sign(w.hub.z) * 0.018)), tough: 13 });
-    parts.push({ k: 'battery', pos: this.parts.battery, tough: 22 });
-    parts.push({ k: 'rx', pos: this.parts.rx, tough: 18 });
+    for (const w of this.wheels) parts.push({ k: 'motor', ref: w, pos: add(w.hub, v3(0, 0, -Math.sign(w.hub.z) * 0.018)), tough: 9 });
+    parts.push({ k: 'battery', pos: this.parts.battery, tough: 15 });
+    parts.push({ k: 'rx', pos: this.parts.rx, tough: 12 });
     if (this.weapon) parts.push({ k: 'weapon', pos: this.weapon.c, tough: 40 }, { k: 'wmotor', pos: this.parts.wmotor, tough: 24 });
-    let sum = 0.8; const ws = parts.map((q) => { const d2 = len(sub(lp, q.pos)); const x = Math.exp(-(d2 * d2) / (0.05 * 0.05)); sum += x; return x; });
+    let sum = 0.45; const ws = parts.map((q) => { const d2 = len(sub(lp, q.pos)); const x = Math.exp(-(d2 * d2) / (0.07 * 0.07)); sum += x; return x; });
     parts.forEach((q, i) => {
       const dmg = pass * (ws[i] / sum) / q.tough;
       if (dmg < 0.002) return;

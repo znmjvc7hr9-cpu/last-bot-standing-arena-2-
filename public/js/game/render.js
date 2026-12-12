@@ -7,9 +7,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { DESIGNS, ARENA } from '../sim/designs.js';
+import { buildRobot, makeWheel, mats, box, PAINT } from './models.js';
 
 export const TEAM = [0xff3b3b, 0x3b82ff];
-const PAINT = [0xb81e1e, 0x1d4fb8];       // the same reds and blues as physical paint (HUD uses the bright ones)
 const Y = 0xffd400;
 const A = ARENA.half;
 
@@ -80,91 +80,6 @@ function scratchTex() {
 }
 function softDot() {
   return canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
-}
-
-// ------------------------------------------------------------------ robots
-function mats(team) {
-  return {
-    paint: new THREE.MeshStandardMaterial({ color: PAINT[team], metalness: 0.15, roughness: 0.55 }),
-    ti: new THREE.MeshStandardMaterial({ color: 0x8d939b, metalness: 0.9, roughness: 0.38 }),
-    steel: new THREE.MeshStandardMaterial({ color: 0xb9bec5, metalness: 1, roughness: 0.26 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x2a2d32, metalness: 0.7, roughness: 0.5 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x151617, metalness: 0, roughness: 0.92 }),
-    hub: new THREE.MeshStandardMaterial({ color: PAINT[team], metalness: 0.6, roughness: 0.35 }),
-    inside: new THREE.MeshStandardMaterial({ color: 0x1f3b26, metalness: 0.2, roughness: 0.7, emissive: 0x020a04 }),
-    yellow: new THREE.MeshStandardMaterial({ color: Y, metalness: 0.3, roughness: 0.45 }),
-    blur: new THREE.MeshBasicMaterial({ color: 0x9aa0a8, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide }),
-    stripe: new THREE.MeshStandardMaterial({ color: 0xb89a00, metalness: 0.2, roughness: 0.7 }),
-  };
-}
-const box = (sx, sy, sz, mat, x = 0, y = 0, z = 0, r = 0.0025) => { const m = new THREE.Mesh(r ? new RoundedBoxGeometry(sx, sy, sz, 2, Math.min(r, sx / 2.1, sy / 2.1, sz / 2.1)) : new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m; };
-
-function makeWheel(d, M) {
-  const g = new THREE.Group();
-  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(d.wheelR, d.wheelR, d.wheelW, 28), M.rubber); tyre.rotation.x = Math.PI / 2; tyre.castShadow = true; g.add(tyre);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(d.wheelR * 0.55, d.wheelR * 0.55, d.wheelW * 1.04, 6), M.hub); hub.rotation.x = Math.PI / 2; g.add(hub);
-  // tread blocks so you can see it turn
-  for (let i = 0; i < 10; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, d.wheelW * 0.9), M.rubber); const a = (i / 10) * Math.PI * 2; b.position.set(Math.cos(a) * d.wheelR, Math.sin(a) * d.wheelR, 0); b.rotation.z = a; g.add(b); }
-  return g;
-}
-
-export function buildRobot(key, team) {
-  const d = DESIGNS[key], M = mats(team), g = new THREE.Group(), parts = { wheels: [], armor: {}, M };
-  const core = d.shapes.find((s) => s.tag === 'chassis');
-  const [cx] = core.c, [hx, hy, hz] = core.h;
-  // inside (seen when armor is torn off): green PCBs, wires
-  g.add(box(hx * 2 - 0.01, hy * 2 - 0.008, hz * 2 - 0.01, M.inside, cx, 0, 0, 0));
-  // armor panels, one per face
-  const t = 0.004;
-  parts.armor.top = box(hx * 2, t, hz * 2, M.paint, cx, hy - t / 2, 0, 0.002);
-  parts.armor.bottom = box(hx * 2, t, hz * 2, M.ti, cx, -hy + t / 2, 0, 0.002);
-  parts.armor.back = box(t * 1.5, hy * 2 - t * 2, hz * 2, M.ti, cx - hx + t * 0.75, 0, 0, 0.001);
-  parts.armor.front = box(t * 1.5, hy * 2 - t * 2, hz * 2, d.weapon ? M.dark : M.ti, cx + hx - t * 0.75, 0, 0, 0.001);
-  const rails = d.shapes.filter((s) => s.tag === 'rail');
-  if (rails.length) {
-    parts.armor.left = box(rails[0].h[0] * 2, rails[0].h[1] * 2, rails[0].h[2] * 2 + 0.002, M.dark, rails[0].c[0], 0, rails[0].c[2], 0.0015);
-    parts.armor.right = box(rails[1].h[0] * 2, rails[1].h[1] * 2, rails[1].h[2] * 2 + 0.002, M.dark, rails[1].c[0], 0, rails[1].c[2], 0.0015);
-  } else {
-    parts.armor.left = box(hx * 2, hy * 2 - t * 2, t * 1.5, M.ti, cx, 0, -hz + t * 0.75, 0.001);
-    parts.armor.right = box(hx * 2, hy * 2 - t * 2, t * 1.5, M.ti, cx, 0, hz - t * 0.75, 0.001);
-  }
-  for (const k in parts.armor) g.add(parts.armor[k]);
-  // stripe and number on the top
-  const stripe = box(hx * 1.6, 0.0012, 0.012, M.stripe, cx, hy + 0.0004, 0, 0); parts.armor.top.add(stripe); stripe.position.set(0, t / 2 + 0.0005, 0);
-  // wheels
-  for (const w of d.wheels) { const wh = makeWheel(d, M); wh.position.set(...w.hub); g.add(wh); parts.wheels.push(wh); }
-  // weapon / wedge
-  if (d.weapon && d.weapon.type === 'hspin') {
-    const W = d.weapon, wg = new THREE.Group(); wg.position.set(...W.c);
-    const bar = box(W.len, 0.008, 0.024, M.steel, 0, 0, 0, 0.002); wg.add(bar);
-    for (const s of [-1, 1]) { const tooth = box(0.016, 0.0085, 0.03, M.steel, s * (W.len / 2 - 0.008), 0, s * 0.004, 0.001); tooth.rotation.y = s * 0.3; wg.add(tooth); }
-    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 16), M.dark); wg.add(boss);
-    const disc = new THREE.Mesh(new THREE.RingGeometry(W.r * 0.55, W.r, 48), M.blur); disc.rotation.x = -Math.PI / 2; disc.renderOrder = 2;
-    const holder = new THREE.Group(); holder.position.set(...W.c); holder.add(disc);
-    g.add(wg, holder);
-    // axle bosses above and below
-    for (const s of [-1, 1]) g.add(box(0.03, 0.006, 0.03, M.dark, W.c[0] - 0.008, s * (hy - 0.003), 0, 0.002));
-    parts.weapon = wg; parts.blur = disc; parts.bar = [bar];
-  } else if (d.weapon && d.weapon.type === 'drum') {
-    const W = d.weapon, wg = new THREE.Group(); wg.position.set(...W.c);
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(W.r * 0.9, W.r * 0.9, W.width, 24), M.steel); drum.rotation.x = Math.PI / 2; drum.castShadow = true; wg.add(drum);
-    for (const s of [0, Math.PI]) { const tooth = box(0.012, 0.01, W.width * 0.85, M.steel, Math.cos(s) * W.r * 0.92, Math.sin(s) * W.r * 0.92, 0, 0.001); tooth.rotation.z = s; wg.add(tooth); }
-    const ghost = new THREE.Mesh(new THREE.CylinderGeometry(W.r, W.r, W.width * 0.86, 32, 1, true), M.blur); ghost.rotation.x = Math.PI / 2;
-    const holder = new THREE.Group(); holder.position.set(...W.c); holder.add(ghost);
-    g.add(wg, holder);
-    for (const s of [-1, 1]) g.add(box(0.05, 0.026, 0.005, M.dark, W.c[0] - 0.022, 0, s * (W.width / 2 + 0.004), 0.002));
-    parts.weapon = wg; parts.blur = ghost;
-  }
-  if (d.wedge) {
-    const w = d.wedge, wg = new THREE.Group();
-    const L = Math.hypot(w.tip[0] - w.hinge[0], w.tip[1] - w.hinge[1]);
-    const plate = box(L, 0.005, hz * 2, M.steel, L / 2, 0, 0, 0.0015); wg.add(plate);
-    const edge = box(0.008, 0.0055, hz * 2, M.yellow, L - 0.004, 0.0002, 0, 0); wg.add(edge);
-    const hingeBar = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, hz * 2, 10), M.dark); hingeBar.rotation.x = Math.PI / 2; wg.add(hingeBar);
-    g.add(wg); parts.wedge = wg; parts.wedgeDef = w;
-  }
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return { g, parts, d };
 }
 
 // ------------------------------------------------------------------ FX: sparks, smoke, fire
@@ -270,7 +185,7 @@ export class View3D {
     if (q === 'high') {
       this.composer = new EffectComposer(this.r);
       this.composer.addPass(new RenderPass(this.scene, this.cam));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.3, 0.95);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.32, 0.3, 0.97);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     } else this.composer = null;
@@ -358,7 +273,8 @@ export class View3D {
       if (P.wedge) { const w = P.wedgeDef, up = s.wu || 1; P.wedge.position.set(w.hinge[0], -w.hinge[1] * up, 0); P.wedge.rotation.z = Math.atan2(-(w.tip[1] - w.hinge[1]) * up, w.tip[0] - w.hinge[0]); }
       // battered armor gets darker
       const a = s.tm && s.tm.a;
-      if (a) { const k = a.top >= 0 ? 0.45 + 0.55 * a.top : 1; P.M.paint.color.setHex(PAINT[i]).multiplyScalar(k); }
+      if (a) { const k = a.top >= 0 ? 0.45 + 0.55 * a.top : 1; P.M.paint.color.setScalar(k); P.M.paintPlain.color.setHex(PAINT[i]).multiplyScalar(k); }
+      if (P.led) P.led.visible = !(s.tm && (s.tm.bs === 'fire' || s.tm.bs === 'dead' || s.tm.V < 4.6)) && (s.tm.rx !== 2);
     });
     const seen = new Set();
     for (const d of view.d || []) {
@@ -367,7 +283,7 @@ export class View3D {
       if (!m) {
         const R = this.robots[d.tm], M = R ? R.parts.M : mats(0);
         if (d.k === 'wheel') m = makeWheel(R ? R.d : DESIGNS.fang, M);
-        else { m = box(0.1, 0.003, 0.07, d.f === 'top' ? M.paint : M.ti, 0, 0, 0, 0.001); }
+        else { m = box(0.1, 0.003, 0.07, d.f === 'top' ? M.paintPlain : M.ti, 0, 0, 0, 0.001); }
         m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
         this.scene.add(m); this.debris.set(d.id, m);
       }
@@ -401,7 +317,8 @@ export class View3D {
     // camera
     const rs = view.r.map((s) => new THREE.Vector3(s.p[0], s.p[1], s.p[2]));
     let tgt, pos;
-    if (this.camMode === 'top') { tgt = new THREE.Vector3(0, 0, 0); pos = new THREE.Vector3(0, 3.9, 0.35); }
+    if (this.camMode === 'free' && this.free) { tgt = new THREE.Vector3(...this.free.tgt); pos = new THREE.Vector3(...this.free.pos); }
+    else if (this.camMode === 'top') { tgt = new THREE.Vector3(0, 0, 0); pos = new THREE.Vector3(0, 3.9, 0.35); }
     else if (this.camMode === 'chase' && view.r[focus]) {
       const s = view.r[focus], q = new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]);
       const f = new THREE.Vector3(1, 0, 0).applyQuaternion(q); f.y = 0; f.normalize();
