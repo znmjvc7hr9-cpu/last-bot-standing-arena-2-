@@ -28,6 +28,7 @@ export const DESIGNS = {
     weapon: { type: 'hspin', c: [0.085, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 800, R: 0.12, Ilim: 14, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },   // 14 A ESC: gentle spin-up
     armor: { front: 32, back: 38, left: 40, right: 40, top: 28, bottom: 25 },
     panels: { top: { mat: 'pc', t: 3 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'hardox', t: 2 }, back: { mat: 'al', t: 3 }, left: { mat: 'ti', t: 2 }, right: { mat: 'ti', t: 2 } },
+    frame: { mat: 'al', name: 'ALUMINIUM FRAME', tough: 160, crackE: 30 },
     parts: { battery: [-0.035, 0, 0], rx: [0.015, 0, 0.022], wmotor: [0.085, 0, 0] },
     color: '#c9ced6',
   },
@@ -50,6 +51,7 @@ export const DESIGNS = {
     weapon: { type: 'drum', c: [0.078, 0, 0], axis: [0, 0, 1], r: 0.027, I: 3.3e-5, wFree: 1900, R: 0.07, Ilim: 25, eta: 0.88, teeth: 2, C: 12, G: 0.25, width: 0.072 },
     armor: { front: 45, back: 38, left: 38, right: 38, top: 28, bottom: 25 },
     panels: { top: { mat: 'pc', t: 3 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'al', t: 3 }, back: { mat: 'al', t: 2 }, left: { mat: 'ti', t: 1.5 }, right: { mat: 'ti', t: 1.5 } },
+    frame: { mat: 'al', name: 'ALUMINIUM FRAME', tough: 150, crackE: 28 },
     parts: { battery: [-0.055, 0, 0], rx: [-0.02, 0, 0.02], wmotor: [0.02, 0, 0] },
     color: '#c9ced6',
   },
@@ -60,7 +62,7 @@ export const DESIGNS = {
       { type: 'box', tag: 'chassis', c: [-0.015, 0, 0], h: [0.062, 0.021, 0.062], mu: 0.32, e: 0.12 },
       { type: 'box', tag: 'wedge', c: [0, 0, 0], h: [0.033, 0.0025, 0.062], mu: 0.22, e: 0.1 },
     ],
-    wedge: { hinge: [0.047, 0.0185], tip: [0.11, 0.0272], lift: { max: 1.15, speed: 34, torque: 9 } },   // flipper: brushless + linkage, fires in ~0.05 s
+    wedge: { hinge: [0.047, 0.0185], tip: [0.11, 0.0272], lift: { max: 1.35, speed: 52, torque: 16 } },  // flipper: brushless + linkage + spring, fires in ~0.03 s
     wheels: [
       { id: 'LF', hub: [0.03, 0, -0.048] }, { id: 'LR', hub: [-0.045, 0, -0.048] },
       { id: 'RF', hub: [0.03, 0, 0.048] }, { id: 'RR', hub: [-0.045, 0, 0.048] },
@@ -71,6 +73,7 @@ export const DESIGNS = {
     weapon: null,
     armor: { front: 130, back: 70, left: 85, right: 85, top: 55, bottom: 40 },
     panels: { top: { mat: 'ti', t: 1.5 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'hardox', t: 2.5 }, back: { mat: 'ti', t: 2 }, left: { mat: 'ti', t: 2 }, right: { mat: 'ti', t: 2 } },
+    frame: { mat: 'ti', name: 'TITANIUM FRAME', tough: 220, crackE: 40 },
     parts: { battery: [-0.045, 0, 0], rx: [-0.01, 0, 0.025] },
     color: '#c9ced6',
   },

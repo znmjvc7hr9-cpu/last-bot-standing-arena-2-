@@ -6,17 +6,59 @@ const el = (h) => { const d = document.createElement('div'); d.innerHTML = h.tri
 const tCol = (T) => (T < 70 ? 'ok' : T < 110 ? 'warm' : T < 150 ? 'hot' : 'crit');
 const FACES = ['front', 'left', 'top', 'right', 'back', 'bottom'];
 
+// short, glanceable messages: one or two words. Yellow = damaged, red = broken. (The full text stays in the
+// result screen.) Returns null for messages that aren't worth a line.
+const SIDE = { L: 'LEFT', R: 'RIGHT', LF: 'LEFT FRONT', LR: 'LEFT REAR', RF: 'RIGHT FRONT', RR: 'RIGHT REAR' };
+const wheelName = (id) => (SIDE[id] || id) + ' WHEEL';
+const motorName = (id) => (SIDE[id] || id) + ' MOTOR';
+const faceName = (t) => t.replace('SIDE ARMOR', 'ARMOR');
+export function shortMsg(e) {
+  const t = e.text; let m;
+  if ((m = t.match(/^BIG HIT: (\d+) J/))) return { s: 'HIT ' + m[1] + ' J', c: 'hit' };
+  if ((m = t.match(/^(\w+) DRIVE MOTOR (SMASHED|BURNED OUT)/))) return { s: motorName(m[1]), c: 'bad' };
+  if ((m = t.match(/^(\w+) DRIVE MOTOR OVERHEATING/))) return { s: motorName(m[1]) + ' HOT', c: 'warn' };
+  if ((m = t.match(/^WEAPON MOTOR (OVERHEATING)/))) return { s: 'WEAPON MOTOR HOT', c: 'warn' };
+  if ((m = t.match(/^WEAPON MOTOR (SMASHED|BURNED OUT)/))) return { s: 'WEAPON MOTOR', c: 'bad' };
+  if ((m = t.match(/^(\w+) WHEEL TORN OFF/))) return { s: wheelName(m[1]), c: 'bad' };
+  if ((m = t.match(/^(.+?) TORN OFF/))) return { s: faceName(m[1]), c: 'bad' };
+  if ((m = t.match(/^(.+?) (DENTED|CRACKED)/)) && !/FRAME/.test(m[1])) return { s: faceName(m[1]), c: 'warn' };
+  if ((m = t.match(/^(.+?) BENT INTO (\w+) WHEEL: WHEEL JAMMED/))) return { s: faceName(m[1]) + ' → ' + wheelName(m[2]), c: 'bad' };
+  if ((m = t.match(/^(.+?) BENT INTO (\w+) WHEEL/))) return { s: faceName(m[1]) + ' → ' + wheelName(m[2]), c: 'warn' };
+  if (/INTO THE WEAPON/.test(t)) return { s: 'ARMOR → WEAPON', c: 'warn' };
+  if (/FLIPPER JAMMED/.test(t)) return { s: 'FLIPPER', c: 'bad' };
+  if ((m = t.match(/^FRAME BENT: (LEFT|RIGHT)/))) return { s: m[1] + ' FRAME', c: 'warn' };
+  if (/FRAME SPLIT/.test(t)) { m = t.match(/(LEFT|RIGHT) WHEEL POD/); return { s: 'FRAME → ' + (m ? m[1] + ' WHEELS' : 'WHEELS'), c: 'bad' }; }
+  if (/FRAME CRACKED AGAIN/.test(t)) return { s: 'FRAME', c: 'bad' };
+  if (/FRAME CRACKED/.test(t)) return { s: 'FRAME', c: 'warn' };
+  if ((m = t.match(/^(\w+) MOTOR WIRE CUT/))) return { s: motorName(m[1]) + ' WIRE', c: 'bad' };
+  if (/BATTERY LEAD CUT/.test(t)) return { s: 'BATTERY WIRE', c: 'bad' };
+  if (/WEAPON MOTOR WIRE CUT/.test(t)) return { s: 'WEAPON WIRE', c: 'bad' };
+  if (/ANTENNA WIRE CUT/.test(t)) return { s: 'ANTENNA', c: 'warn' };
+  if (/LIPO FIRE/.test(t)) return { s: 'BATTERY FIRE', c: 'bad' };
+  if (/BATTERY (PUNCTURED|OVERHEATED)/.test(t)) return { s: 'BATTERY', c: 'bad' };
+  if (/BATTERY FLAT/.test(t)) return { s: 'BATTERY FLAT', c: 'bad' };
+  if (/BATTERY (DAMAGED|CRUSHED|HOT|SAG)/.test(t)) return { s: 'BATTERY', c: 'warn' };
+  if (/RECEIVER DESTROYED/.test(t)) return { s: 'RECEIVER', c: 'bad' };
+  if (/WEAPON BELT SNAPPED/.test(t)) return { s: 'WEAPON', c: 'bad' };
+  if (/(BAR|DRUM) BENT/.test(t)) return { s: t.startsWith('BAR') ? 'BAR' : 'DRUM', c: 'warn' };
+  if (/^COUNTED OUT/.test(t)) return { s: 'COUNTED OUT', c: 'bad' };
+  if (/REFEREE/.test(t)) return { s: 'REFEREE: SEPARATED', c: 'info' };
+  return { s: t.length > 28 ? t.slice(0, 26) + '…' : t, c: e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'info' };
+}
+
 export class Hud {
   constructor(root) {
     this.root = root;
     root.innerHTML = '';
-    this.top = el('<div class="hudTop"><div class="tele t0"></div><div class="clock"><div class="time">3:00</div><div class="sub"></div></div><div class="tele t1"></div></div>');
+    const xr = (i) => `<div class="xray x${i}"><span class="xl">DAMAGE VIEW</span><div class="xi"></div></div>`;
+    this.top = el(`<div class="hudTop"><div class="col c0"><div class="tele t0"></div>${xr(0)}</div><div class="clock"><div class="time">3:00</div><div class="sub"></div></div><div class="col c1"><div class="tele t1"></div>${xr(1)}</div></div>`);
     this.feed = el('<div class="feed"></div>');
     this.center = el('<div class="bigmsg"></div>');
     this.counts = el('<div class="counts"></div>');
     this.help = el('<div class="help"></div>');
     root.append(this.top, this.counts, this.center, this.feed, this.help);
     this.tele = [this.top.querySelector('.t0'), this.top.querySelector('.t1')];
+    this.xr = [this.top.querySelector('.x0'), this.top.querySelector('.x1')];
     this.built = [null, null];
   }
   setHelp(html) { this.help.innerHTML = html; }
@@ -25,7 +67,7 @@ export class Hud {
     const motors = s.tm.m.map((m, k) => `<div class="mot"><i></i><b>${d.wheels[k].id}</b><span></span></div>`).join('');
     this.tele[i].innerHTML = `
       <div class="tn"><span class="nm">${s.n}</span><span class="wn">${d.weaponName}${you ? ' · YOU' : ''}</span></div>
-      <div class="row1"><div class="bat"><div class="v">8.40<small>V</small></div><div class="bar"><i></i></div><div class="bi"><span class="amp">0.0 A</span><span class="bt">22°C</span><span class="soc">100%</span></div></div>
+      <div class="row1"><div class="bat"><div class="vline"><div class="v">8.40<small>V</small></div><div class="cells"><i></i><i></i><i></i><i></i><b></b></div></div><div class="bi"><span class="amp">0.0 A</span><span class="bt">22°C</span><span class="soc">100%</span><span class="frm">FRAME OK</span></div></div>
       <div class="armw"><div class="arm">${FACES.map((f) => `<i class="f-${f}" title="${f} armor"></i>`).join('')}</div><small>FRONT·LEFT·TOP<br>RIGHT·BACK·BTM</small></div></div>
       <div class="row2"><div class="mots">${motors}</div>${d.weapon ? '<div class="wpn"><div class="rpm">0<small>RPM</small></div><div class="wsub"><span class="ej">0 J</span><span class="wt">22°C</span></div></div>' : '<div class="wpn lifter"><div class="rpm">DOWN</div><div class="wsub"><span>FLIPPER</span></div></div>'}<div class="rx">RX</div></div>`;
     this.built[i] = s.k;
@@ -36,7 +78,12 @@ export class Hud {
       const T = this.tele[i], tm = s.tm;
       T.querySelector('.v').innerHTML = tm.V.toFixed(2) + '<small>V</small>';
       T.querySelector('.v').className = 'v ' + (tm.V < 6.4 ? 'crit' : tm.V < 7.0 ? 'warm' : '');
-      const bar = T.querySelector('.bar i'); bar.style.width = Math.round(tm.soc * 100) + '%'; bar.className = tm.soc < 0.2 ? 'crit' : tm.soc < 0.4 ? 'warm' : '';
+      // battery as 4 cells, like a phone
+      const lvl = tm.bs === 'ok' ? tm.soc * 4 : 0, cls = lvl <= 1 ? 'crit' : lvl <= 2 ? 'warm' : 'ok';
+      T.querySelectorAll('.cells i').forEach((c, k) => { const f = Math.max(0, Math.min(1, lvl - k)); c.style.setProperty('--f', f); c.className = f > 0 ? cls : ''; });
+      const fr = tm.fr || [0, 0, 0], frm = T.querySelector('.frm');
+      frm.textContent = fr[1] >= 3 ? 'FRAME SPLIT' : fr[1] ? 'FRAME CRACKED ×' + fr[1] : fr[2] > 0.02 ? 'FRAME BENT' : 'FRAME OK';
+      frm.className = 'frm ' + (fr[1] >= 2 ? 'crit' : fr[1] || fr[2] > 0.02 ? 'warm' : '');
       T.querySelector('.amp').textContent = tm.I.toFixed(1) + ' A';
       const bt = T.querySelector('.bt'); bt.textContent = tm.bs === 'fire' ? 'FIRE' : tm.bs === 'venting' ? 'VENTING' : tm.bs === 'dead' ? 'FLAT' : tm.bT + '°C'; bt.className = 'bt ' + (tm.bs !== 'ok' ? 'crit' : tCol(tm.bT + 30) + (tm.bd > 0.35 ? ' crit' : ''));
       T.querySelector('.soc').textContent = Math.round(tm.soc * 100) + '%';
@@ -76,11 +123,26 @@ export class Hud {
     if (ms) this.bt = setTimeout(() => (this.center.innerHTML = ''), ms);
   }
   log(e, names) {
+    const sm = shortMsg(e); if (!sm) return;
     const who = e.r >= 0 ? `<b class="c${e.r}">${names[e.r] || ''}</b> ` : '';
-    const row = el(`<div class="lg ${e.level}">${who}${e.text}</div>`);
+    const row = el(`<div class="lg ${sm.c}">${who}<span class="m ${sm.c}">${sm.s}</span></div>`);
     this.feed.prepend(row);
     while (this.feed.children.length > 6) this.feed.lastChild.remove();
     setTimeout(() => row.classList.add('old'), 6000);
   }
-  clear() { this.feed.innerHTML = ''; this.center.innerHTML = ''; this.counts.innerHTML = ''; }
+  // where the damage views are, in canvas pixels
+  xrayRects() {
+    if (this.root.classList.contains('hidden')) return null;
+    return this.xr.map((x) => { const r = x.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  }
+  xrayInfo(i, text, level) {
+    const x = this.xr[i]; if (!x) return;
+    const t = x.querySelector('.xi'); t.textContent = text; t.className = 'xi on ' + (level || '');
+    clearTimeout(x._t); x._t = setTimeout(() => t.classList.remove('on'), 3500);
+  }
+  toast(text) {
+    let t = this.root.querySelector('.toast'); if (!t) { t = el('<div class="toast"></div>'); this.root.append(t); }
+    t.textContent = text; t.classList.add('on'); clearTimeout(this.tt); this.tt = setTimeout(() => t.classList.remove('on'), 1100);
+  }
+  clear() { this.xr.forEach((x) => (x.querySelector('.xi').textContent = '')); this.feed.innerHTML = ''; this.center.innerHTML = ''; this.counts.innerHTML = ''; }
 }

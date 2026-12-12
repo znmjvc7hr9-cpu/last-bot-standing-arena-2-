@@ -74,12 +74,19 @@ export class Match {
       const wedgeA = e.tagA === 'wedge', wedgeB = e.tagB === 'wedge';
       B.damage(E * (wedgeB ? 0.3 : 1), e.p, A); A.damage(E * (wedgeA ? 0.3 : 0.7), e.p, B);
       B.lastHitBy = { r: A, t: this.t };
-      if (E > 0.3) { this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'ram' }); A.stats.dealt += E * 0.5; }
+      if (E > 0.3) { this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'ram', t: B.idx, lp: lp3(B, e.p) }); A.stats.dealt += E * 0.5; }
     }
-    if (!B && e.tagB === 'wall' && e.vn > 1.4 && this.cooled('wall' + A.idx, 0.3)) {
-      const E = 0.5 * A.d.mass * e.vn * e.vn * 0.35;
+    // landing hard after a throw / flip: the floor hits as hard as a wall
+    if (!B && e.tagB === 'floor' && e.vn > 1.2 && this.cooled('land' + A.idx, 0.35)) {
+      const E = 0.5 * A.d.mass * e.vn * e.vn * 0.7;
       A.damage(E, e.p, null);
-      this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'wall' });
+      this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'land', t: A.idx, lp: lp3(A, e.p) });
+      const last = A.lastHitBy; if (last && this.t - last.t < 2) last.r.stats.dealt += E;
+    }
+    if (!B && e.tagB === 'wall' && e.vn > 1.1 && this.cooled('wall' + A.idx, 0.3)) {
+      const E = 0.5 * A.d.mass * e.vn * e.vn * 0.5;
+      A.damage(E, e.p, null);
+      this.fx.push({ k: 'hit', p: e.p, n: e.n, E, kind: 'wall', t: A.idx, lp: lp3(A, e.p) });
       const last = A.lastHitBy; if (last && this.t - last.t < 1.5) last.r.stats.dealt += E;
     }
     if (W) { /* noop: weapon contacts are only via its own shape */ }
@@ -93,10 +100,11 @@ export class Match {
     const n = e.n, want = dot(vs, n), have = dot(other.pointVel(e.p), n);
     if (want - have <= 0) return;
     const lever = Math.max(0.02, len(sub(e.p, hinge)));
-    const Jmax = (w.lift.torque / lever) * DT * 1.5;
-    const J = Math.min(other.mass * (want - have), Jmax);
+    const Jmax = (w.lift.torque / lever) * DT * 3;
+    const J = Math.min(other.mass * (want - have) * 1.15, Jmax);
     other.applyImpulse(mul(n, J), e.p);
     body.applyImpulse(mul(n, -J), e.p);
+    if (other.owner && other.kind === 'robot') { other.owner.lastHitBy = { r: L, t: this.t }; if (J > 0.05 && this.cooled('flipcredit' + L.idx, 0.4)) { L.stats.hits++; L.stats.dealt += 3; this.fx.push({ k: 'hit', p: e.p, n, E: 3, kind: 'flip', t: other.owner.idx, lp: lp3(other.owner, e.p) }); } }
   }
 
   weaponHit(A, B, e) {
@@ -131,7 +139,7 @@ export class Match {
       A.stats.dealt += Et; A.stats.hits++; A.stats.best = Math.max(A.stats.best, Et);
       if (Et > 25) this.log(A, 'BIG HIT: ' + Math.round(Et) + ' J', 'hit');
     }
-    this.fx.push({ k: 'hit', p: e.p, n: dir, E: Et, kind: B ? 'weapon' : 'wallspin' });
+    this.fx.push({ k: 'hit', p: e.p, n: dir, E: Et, kind: B ? 'weapon' : 'wallspin', t: B ? B.idx : A.idx, lp: lp3(B || A, e.p) });
   }
 
   debris(robot, kind, id, p) {
@@ -254,6 +262,8 @@ export function facePlate(d, face) {
     }
   }
 }
+// hit point in a robot's own frame (for the damage view)
+function lp3(r, p) { const l = r.body.toLocal(p); return [+l.x.toFixed(4), +l.y.toFixed(4), +l.z.toFixed(4)]; }
 function face2q(face) {
   switch (face) {
     case 'front': case 'back': return qaxis(v3(0, 0, 1), Math.PI / 2);

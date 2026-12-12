@@ -3,7 +3,7 @@ import { Match, DT } from './sim/match.js';
 import { Bot } from './sim/ai.js';
 import { DESIGNS, DESIGN_KEYS } from './sim/designs.js';
 import { View3D } from './game/render.js';
-import { Hud } from './game/hud.js';
+import { Hud, shortMsg } from './game/hud.js';
 import { Sound } from './game/audio.js';
 import * as input from './game/input.js';
 import { Net, SnapBuffer, newCode } from './game/net.js';
@@ -17,6 +17,7 @@ let view3d;
 try { view3d = new View3D($('#cv'), { quality: params.get('q') || store.get('quality', 'high') }); }
 catch (e) { ui.innerHTML = '<div class="screen dim"><div class="panel"><h2>WEBGL IS <span>OFF</span></h2><p>This game needs a browser with WebGL (3D graphics). Try Chrome, Edge, Firefox or Safari, and turn on hardware acceleration.</p></div></div>'; throw e; }
 const hud = new Hud($('#hud'));
+view3d.xrayRects = () => hud.xrayRects();
 const sound = new Sound(); sound.setOn(store.get('sound', true));
 window.addEventListener('pointerdown', () => sound.start(), { capture: true });
 window.addEventListener('keydown', () => sound.start(), { capture: true });
@@ -41,6 +42,7 @@ function startMatch(setup) {
   G.bots = setup.ctrl.map((c, i) => (c === 'bot' ? new Bot(G.match, i, setup.level || 'normal') : null));
   G.acc = 0; G.slow = 0; G.paused = false; G.overShown = false; G.lastIntro = -1; G.buf = null;
   view3d.setRobots(setup.robots.map((k, i) => ({ k, team: i })));
+  view3d.camMode = G.mode === 'demo' ? 'tv' : store.get('cam', 'tv');
   hud.clear(); hud.root.classList.toggle('hidden', G.mode === 'demo');
   input.resetWeapons();
   input.setEnabled(G.mode !== 'demo');
@@ -56,13 +58,19 @@ function guestStart(setup) {
 function helpText() {
   const c = G.mode;
   const k1 = '<b>W A S D</b> DRIVE · <b>SPACE</b> WEAPON ON/OFF', k2 = '<b>ARROWS</b> DRIVE · <b>ENTER</b> WEAPON';
-  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>F</b> FULL SCREEN · <b>ESC</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · <b>F</b> FULL SCREEN · ${c === 'bot' ? '<b>ESC</b> PAUSE' : '<b>ESC</b> LEAVE'}`);
+  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>M</b> SLOW-MO · <b>F</b> FULL SCREEN · <b>ESC</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · <b>M</b> SLOW-MO · <b>F</b> FULL SCREEN · ${c === 'bot' ? '<b>ESC</b> PAUSE' : '<b>ESC</b> LEAVE'}`);
 }
 
 function handleFx(list) {
   for (const e of list) {
-    if (e.k === 'hit') { view3d.fxEvent(e); if (G.mode !== 'demo') sound.hit(e.E, e.kind); if (e.E > 45 && (G.mode === 'bot' || G.mode === 'duo')) G.slow = 0.6; }
-    else if (e.k === 'log') { if (G.mode !== 'demo') hud.log(e, G.names); }
+    if (e.k === 'hit' && e.t !== undefined && e.E > 2 && G.mode !== 'demo') hud.xrayInfo(e.t, (e.kind === 'weapon' ? 'WEAPON HIT ' : e.kind === 'ram' ? 'RAMMED ' : 'HIT THE WALL ') + Math.round(e.E) + ' J', 'hit');
+    if (e.k === 'hit') {
+      view3d.fxEvent(e); if (G.mode !== 'demo') sound.hit(e.E, e.kind);
+      // slow motion on hits (setting), so there is time to read the damage view
+      const sm = store.get('slowmo', 'big');
+      if ((G.mode === 'bot' || G.mode === 'duo') && e.kind !== 'wall' && ((sm === 'big' && e.E > 28) || (sm === 'every' && e.E > 6))) G.slow = Math.max(G.slow, sm === 'every' ? 1.0 : 1.3);
+    }
+    else if (e.k === 'log') { if (G.mode !== 'demo') { hud.log(e, G.names); if (e.r >= 0 && (e.level === 'bad' || e.level === 'warn')) { const sm = shortMsg(e); hud.xrayInfo(e.r, sm.s, sm.c); } } }
     else if (e.k === 'dent' || e.k === 'crack' || e.k === 'zap') view3d.fxEvent(e);
     else if (e.k === 'go') { hud.big('FIGHT!', '', 900); if (G.mode !== 'demo') sound.horn(); }
     else if (e.k === 'over') { if (G.mode === 'demo') setTimeout(() => G.mode === 'demo' && demo(), 4000); else setTimeout(() => showResult(e), 2200); }
@@ -89,7 +97,7 @@ function loop(now) {
         if (c === 'p1' || c === 'p2' || c === 'solo') Object.assign(m.robots[i].input, input.read(c === 'p1' ? 0 : c === 'p2' ? 1 : 'solo'));
         else if (c === 'net') Object.assign(m.robots[i].input, G.guestIn);
       });
-      let scale = 1; if (G.slow > 0) { G.slow -= dt; scale = 0.3; }
+      let scale = 1; if (G.slow > 0) { G.slow -= dt; scale = 0.22; }
       G.acc += dt * scale;
       let n = 0;
       while (G.acc >= DT && n < 14) { G.bots.forEach((b) => b && b.update(DT)); m.step(); G.acc -= DT; n++; }
@@ -162,15 +170,20 @@ function card(k, sel) {
   return `<button class="card ${sel || ''}" data-k="${k}"><div class="who"></div><div class="wn">${d.weaponName}</div><div class="nm">${d.name}</div><p>${d.blurb}</p>${stats(k).map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.min(1, f) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</button>`;
 }
 
+function slowmoRow() {
+  const sm = store.get('slowmo', 'big');
+  return `<h3>SLOW MOTION ON HITS <span class="tag">· TIME TO READ THE DAMAGE VIEW · KEY M IN THE FIGHT</span></h3><div class="row" data-sm>${[['off', 'OFF'], ['big', 'BIG HITS'], ['every', 'EVERY HIT']].map(([k, t]) => `<button class="chip ${k === sm ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
+}
 function pickBot() {
   let me = store.get('robot', 'fang'), foe = store.get('foe', 'thumper'), lvl = store.get('level2', 'easy');
   const el = screen(`<div class="panel"><div class="spread"><h2>FIGHT A <span>BOT</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
     <h3>YOUR ROBOT</h3><div class="cards" data-me>${DESIGN_KEYS.map((k) => card(k, k === me ? 'on' : '')).join('')}</div>
     <h3>BOT ROBOT</h3><div class="row" data-foe>${DESIGN_KEYS.map((k) => `<button class="chip ${k === foe ? 'on' : ''}" data-k="${k}">${DESIGNS[k].name}</button>`).join('')}<button class="chip" data-k="random">RANDOM</button></div>
     <h3>BOT LEVEL</h3><div class="row" data-lvl>${[['dummy', 'TARGET · DOESN’T FIGHT BACK'], ['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']].map(([k, t]) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>
+    ${slowmoRow()}
     <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
   const group = (sel, set) => el.querySelectorAll(sel + ' [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); set(b.dataset.k); }));
-  group('[data-me]', (k) => (me = k)); group('[data-foe]', (k) => (foe = k)); group('[data-lvl]', (k) => (lvl = k));
+  group('[data-me]', (k) => (me = k)); group('[data-foe]', (k) => (foe = k)); group('[data-lvl]', (k) => (lvl = k)); group('[data-sm]', (k) => store.set('slowmo', k));
   el.querySelector('[data-back]').onclick = home;
   el.querySelector('[data-go]').onclick = () => {
     store.set('robot', me); store.set('foe', foe); store.set('level2', lvl);
@@ -186,7 +199,9 @@ function pickDuo() {
     <p>RED drives with <b>W A S D</b> and switches the weapon with <b>SPACE</b>. BLUE drives with the <b>ARROWS</b> and uses <b>ENTER</b>. Two gamepads work too.</p>
     <h3 style="color:var(--red)">RED · PLAYER 1</h3><div class="cards" data-a>${DESIGN_KEYS.map((k) => card(k, k === a ? 'on' : '')).join('')}</div>
     <h3 style="color:var(--blue)">BLUE · PLAYER 2</h3><div class="cards" data-b>${DESIGN_KEYS.map((k) => card(k, k === b ? 'on p2' : '')).join('')}</div>
+    ${slowmoRow()}
     <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
+  el.querySelectorAll('[data-sm] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-sm] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); store.set('slowmo', b.dataset.k); }));
   const group = (sel, set, cls) => el.querySelectorAll(sel + ' [data-k]').forEach((x) => (x.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((y) => y.classList.remove('on', 'p2')); x.classList.add('on'); if (cls) x.classList.add(cls); set(x.dataset.k); }));
   group('[data-a]', (k) => (a = k)); group('[data-b]', (k) => (b = k), 'p2');
   el.querySelector('[data-back]').onclick = home;
@@ -310,7 +325,15 @@ window.addEventListener('keydown', (e) => {
     if (ui.innerHTML && G.paused) { closeUi(); G.paused = false; input.setEnabled(true); return; }
     if (!ui.innerHTML) pause();
   }
-  if (e.code === 'KeyC' && !ui.innerHTML) { const order = ['tv', 'top', 'chase']; view3d.camMode = order[(order.indexOf(view3d.camMode) + 1) % 3]; hud.big(view3d.camMode === 'tv' ? 'TV CAMERA' : view3d.camMode === 'top' ? 'OVERHEAD' : 'CHASE CAM', '', 700); setTimeout(() => hud.big(''), 700); }
+  if (e.code === 'KeyM' && !ui.innerHTML && (G.mode === 'bot' || G.mode === 'duo')) {
+    const order = ['off', 'big', 'every'], cur = store.get('slowmo', 'big'), nx = order[(order.indexOf(cur) + 1) % 3];
+    store.set('slowmo', nx); hud.toast('SLOW-MO: ' + { off: 'OFF', big: 'BIG HITS', every: 'EVERY HIT' }[nx]);
+  }
+  if (e.code === 'KeyC' && !ui.innerHTML) {
+    const order = ['tv', 'corner', 'driver', 'top', 'chase'], names = { tv: 'TV CAMERA', corner: 'CORNER CAMERA', driver: 'DRIVER’S BOOTH', top: 'OVERHEAD', chase: 'CHASE CAM' };
+    view3d.camMode = order[(order.indexOf(view3d.camMode) + 1) % order.length];
+    hud.toast(names[view3d.camMode]); store.set('cam', view3d.camMode);
+  }
 });
 
 // ------------------------------------------------------------------ full screen, menu keys, automatic graphics level

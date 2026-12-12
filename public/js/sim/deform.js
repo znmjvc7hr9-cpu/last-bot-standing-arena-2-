@@ -40,7 +40,42 @@ export class Deform {
     this.weaponRub = 0;              // 0..1, a dent dragging on the weapon
     this.floorDrag = 0;
     this.flipJam = false;
+    this.frame = { ...(d.frame || { mat: 'al', name: 'FRAME', tough: 150, crackE: 30 }), dmg: 0, cracks: [], wobble: 0 };
   }
+
+  // the whole impact (not only what the armor soaked) loads the frame: it bends, and on hard hits it cracks
+  frameHit(face, lp, E) {
+    const R = this.r, M = R.m, F = this.frame;
+    if (E < 6) return;
+    F.dmg = Math.min(2, F.dmg + Math.max(0, E - 6) / F.tough);
+    const side = face === 'left' ? 'L' : face === 'right' ? 'R' : lp.z < 0 ? 'L' : 'R';
+    // bending: the wheels on the hit side toe in or out
+    if (E > 14) {
+      const k = (E - 14) * 0.0008 * (face === 'left' || face === 'right' ? 1 : 0.5) * (1 + F.dmg);
+      this.toe[side] = clamp(this.toe[side] + k * (face === 'back' ? -1 : 1), -0.1, 0.1);
+      if (Math.abs(this.toe[side]) > 0.02) R.log('frame' + side, 'FRAME BENT: ' + (side === 'L' ? 'LEFT' : 'RIGHT') + ' WHEELS TOED ' + (Math.abs(this.toe[side]) * 57.3).toFixed(0) + '°, PULLS TO ONE SIDE', 'warn');
+    }
+    // cracking: hard hits on a tired frame
+    if (E > F.crackE && M.rand() < 0.2 + F.dmg * 0.45) {
+      const n = F.cracks.length + 1, where = face.toUpperCase();
+      F.cracks.push({ face, side, p: { ...lp } });
+      M.fx.push({ k: 'crack', r: R.idx, face, p: [lp.x, lp.y, lp.z], s: 0.02, frame: true });
+      if (n === 1) {
+        M.log(R, F.name + ' CRACKED (' + where + '): ARMOR MOUNTS LOOSE, ' + (side === 'L' ? 'LEFT' : 'RIGHT') + ' WHEELS WOBBLE', 'bad');
+        for (const k in R.armor) if (R.armor[k].on) R.armor[k].J *= 0.8;
+        F.wobble = 0.03; F.wobbleSide = side; R.rx.dmg += 0.15;
+      } else if (n === 2) {
+        M.log(R, F.name + ' CRACKED AGAIN: ' + (side === 'L' ? 'LEFT' : 'RIGHT') + ' WHEEL POD SAGGING, BATTERY SHIFTED', 'bad');
+        for (const w of R.wheels) if (w.side === side && w.on) w.rub = Math.max(w.rub || 0, 0.6);
+        R.bat.dmg += 0.2; F.wobble = 0.06;
+      } else if (n === 3) {
+        M.log(R, F.name + ' SPLIT IN TWO: ' + (side === 'L' ? 'LEFT' : 'RIGHT') + ' WHEEL POD BROKE OFF', 'bad');
+        for (const w of R.wheels) if (w.side === side && w.on) { w.on = false; M.debris(R, 'wheel', w.id, R.body.toWorld(w.hub)); }
+        if (R.weapon) R.weapon.dmg += 0.4;
+      }
+    }
+  }
+
 
   // a hit with E joules soaked by the armor of `face` at body-local point lp. Returns nothing; logs + fx through the match.
   hit(face, lp, E) {
@@ -67,13 +102,6 @@ export class Deform {
       if (R.armor[face].on) R.armor[face].J *= 0.75;   // a cracked plate soaks less
     }
     this.consequences(face, dent, inward);
-    // big hits bend the frame
-    if ((face === 'left' || face === 'right' || face === 'front' || face === 'back') && E > 18) {
-      const side = face === 'left' ? 'L' : face === 'right' ? 'R' : lp.z < 0 ? 'L' : 'R';
-      const k = (E - 18) * 0.0009 * (face === 'left' || face === 'right' ? 1 : 0.4);
-      this.toe[side] = clamp(this.toe[side] + k * (face === 'back' ? -1 : 1), -0.09, 0.09);
-      if (Math.abs(this.toe[side]) > 0.02) R.log('frame' + side, 'FRAME BENT: ' + (side === 'L' ? 'LEFT' : 'RIGHT') + ' WHEELS TOED ' + (Math.abs(this.toe[side]) * 57.3).toFixed(0) + '°, PULLS TO ONE SIDE', 'warn');
-    }
   }
 
   // what the dent runs into

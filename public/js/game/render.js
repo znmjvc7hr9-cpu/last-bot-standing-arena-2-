@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { DESIGNS, ARENA } from '../sim/designs.js';
 import { buildRobot, makeWheel, mats, box, PAINT } from './models.js';
+import { Xray } from './xray.js';
 
 export const TEAM = [0xff3b3b, 0x3b82ff];
 const Y = 0xffd400;
@@ -173,7 +174,7 @@ export class View3D {
     this.smoke = new Puffs(S, dot, 140, false); this.fire = new Puffs(S, dot, 90, true);
     this.flash = new THREE.PointLight(0xffc070, 0, 1.6, 2); S.add(this.flash);
     this.fireLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff6a1a, 0, 1.2, 2); S.add(l); return l; });
-    this.robots = []; this.debris = new Map();
+    this.robots = []; this.debris = new Map(); this.xray = new Xray(); this.xrayRects = null;
     this.composer = null; this.setQuality(this.quality);
     this.resize(); window.addEventListener('resize', () => this.resize());
   }
@@ -252,6 +253,7 @@ export class View3D {
   setRobots(list) {      // list: [{k, team}]
     for (const r of this.robots) this.scene.remove(r.g);
     this.robots = list.map((x, i) => { const b = buildRobot(x.k, x.team ?? i); this.scene.add(b.g); return b; });
+    this.xray.setRobots(list.map((x, i) => ({ k: x.k, team: x.team ?? i })));
     for (const [, d] of this.debris) this.scene.remove(d);
     this.debris.clear();
   }
@@ -353,6 +355,7 @@ export class View3D {
   }
 
   fxEvent(e) {
+    if (e.k === 'hit' && e.t !== undefined && e.E > 2) this.xray.hit(e.t, e.lp);
     if (e.k === 'dent') return this.dent(e);
     if (e.k === 'crack') return this.crack(e);
     if (e.k === 'zap') { const R = this.robots[e.r]; if (!R) return; const p = R.g.localToWorld(new THREE.Vector3(...e.p)); this.sparks.emit(p, { x: 0, y: 1, z: 0 }, 30, 1.2); this.flash.position.copy(p); this.flash.intensity = 3; return; }
@@ -389,6 +392,12 @@ export class View3D {
     let tgt, pos;
     if (this.camMode === 'free' && this.free) { tgt = new THREE.Vector3(...this.free.tgt); pos = new THREE.Vector3(...this.free.pos); }
     else if (this.camMode === 'top') { tgt = new THREE.Vector3(0, 0, 0); pos = new THREE.Vector3(0, 3.9, 0.35); }
+    else if (this.camMode === 'corner' || this.camMode === 'driver') {
+      const mid = rs.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, rs.length));
+      tgt = new THREE.Vector3(mid.x * 0.85, 0.02, mid.z * 0.85);
+      if (this.camMode === 'corner') pos = new THREE.Vector3(A + 0.25, 1.55, A + 0.25);              // high in a corner of the hall
+      else pos = new THREE.Vector3(focus === 1 ? 0.6 : -0.6, 0.8, A + 1.0);                         // the drivers' booth, behind the glass
+    }
     else if (this.camMode === 'chase' && view.r[focus]) {
       const s = view.r[focus], q = new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]);
       const f = new THREE.Vector3(1, 0, 0).applyQuaternion(q); f.y = 0; f.normalize();
@@ -405,12 +414,19 @@ export class View3D {
       if (pos.z > lim) { pos.y += (pos.z - lim) * 1.2; pos.z = lim; }
       pos.x = Math.max(-lim, Math.min(lim, pos.x));
     }
-    const k = this.snapCam ? 1 : 1 - Math.exp(-dt * (this.camMode === 'chase' ? 6 : 2.5));
+    const fov = this.camMode === 'driver' ? 34 : this.camMode === 'corner' ? 40 : 36;
+    if (this.cam.fov !== fov) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
+    const k = this.snapCam ? 1 : 1 - Math.exp(-dt * (this.camMode === 'chase' ? 6 : this.camMode === 'driver' ? 4 : 2.5));
     this.camT.lerp(tgt, k); this.camP.lerp(pos, k);
     this.shake *= Math.max(0, 1 - dt * 8);
     const sh = this.shake;
     this.cam.position.set(this.camP.x + (Math.random() - 0.5) * sh, this.camP.y + (Math.random() - 0.5) * sh, this.camP.z + (Math.random() - 0.5) * sh);
     this.cam.lookAt(this.camT);
     if (this.composer) this.composer.render(); else this.r.render(this.scene, this.cam);
+    // damage views under the telemetry panels
+    if (this.xrayRects && view.r.length) {
+      const rects = this.xrayRects();
+      if (rects) { this.xray.update(view, dt); this.xray.render(this.r, rects, this.canvas.clientHeight); }
+    }
   }
 }

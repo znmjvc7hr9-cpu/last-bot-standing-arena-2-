@@ -201,7 +201,8 @@ export class Robot {
         w.load = Fn;
         const n = hit.n;
         // a bent frame toes the wheels on that side in or out
-        const toe = this.deform.toe[w.side];
+        const Fr = this.deform.frame;
+        const toe = this.deform.toe[w.side] + (Fr.wobble && Fr.wobbleSide === w.side ? Math.sin(this.m.t * 23 + w.hub.x * 90) * Fr.wobble : 0);
         const fwdW = toe ? add(mul(fwd, Math.cos(toe)), mul(cross(up, fwd), Math.sin(toe) * (w.side === 'L' ? 1 : -1))) : fwd;
         const fT = norm(sub(fwdW, mul(n, dot(fwdW, n)))), lat = cross(n, fT);
         let vc = B.pointVel(hit.p); if (other) vc = sub(vc, other.pointVel(hit.p));
@@ -345,6 +346,7 @@ export class Robot {
       arm.J -= soak * 0.8 + E * 0.1;
       if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); this.m.debris(this, 'plate', face, p); }
     }
+    this.deform.frameHit(face, lp, E);
     if (soak > 0) this.deform.hit(face, lp, soak);
     const pass = E - soak;
     // exposed wheels take hits directly
@@ -385,6 +387,7 @@ export class Robot {
       V: +b.V.toFixed(2), soc: +b.soc.toFixed(3), I: +b.I.toFixed(1), bT: Math.round(b.T), bs: b.state, bd: +b.dmg.toFixed(2),
       m: this.wheels.map((w) => [Math.round(w.motor.T), w.motor.dead ? 2 : w.motor.dmg > 0.4 ? 1 : 0, w.on ? 1 : 0, +w.motor.I.toFixed(2), w.jam ? 2 : w.rub > 0 ? 1 : 0]),
       w: W ? [Math.round(Math.abs(W.omega) * 60 / (2 * Math.PI)), Math.round(W.motor.T), W.broken || W.motor.dead ? 2 : W.dmg > 0.4 || W.motor.dmg > 0.4 ? 1 : 0, W.on ? 1 : 0, Math.round(0.5 * W.I * W.omega * W.omega)] : null,
+      fr: [+this.deform.frame.dmg.toFixed(2), this.deform.frame.cracks.length, +(Math.abs(this.deform.toe.L) + Math.abs(this.deform.toe.R)).toFixed(3)],
       rx: this.rx.dead ? 2 : this.rx.dmg > 0.35 || this.rx.antennaCut ? 1 : 0, wr: this.deform.weaponRub > 0 ? 1 : 0, wb: W ? +((W.bend || 0)).toFixed(3) : 0, fj: this.deform.flipJam ? 1 : 0, lf: this.d.wedge ? +(this.lift.ang / this.d.wedge.lift.max).toFixed(2) : null,
       a: Object.fromEntries(Object.entries(this.armor).map(([k, a]) => [k, a.on ? +(a.J / a.max).toFixed(2) : -1])),
       c: +this.count.t.toFixed(1), inv: this.inverted ? 1 : 0, out: this.out ? 1 : 0,
