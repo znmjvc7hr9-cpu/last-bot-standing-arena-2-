@@ -4,6 +4,7 @@
 import { v3, add, sub, mul, dot, cross, len, norm, clamp, qaxis, qrot, angWrap } from './math.js';
 import { Body, boxInertia } from './physics.js';
 import { DESIGNS, BATTERY_2S_650 } from './designs.js';
+import { Deform } from './deform.js';
 
 const AMB = 22;               // ambient °C
 const V3 = (a) => v3(a[0], a[1], a[2]);
@@ -88,6 +89,7 @@ export class Robot {
     this.flags = {};   // one-shot log messages
     this.cmd = { L: 0, R: 0 };
     this.smoke = 0; this.fire = 0;
+    this.deform = new Deform(this);
   }
 
   // hinged wedge: falls to the floor whichever way up the robot is
@@ -125,7 +127,9 @@ export class Robot {
       this.lastBrown = this.m.t;
     }
     // (radio glitches from damaged wiring are switched off for now; a destroyed receiver still means no control)
-    const ctrl = this.controllable && this.m.live;
+    if (rx.drop > 0) rx.drop -= dt;
+    else if (rx.antennaCut && this.m.rand() < 0.004) rx.drop = 0.1 + this.m.rand() * 0.3;    // only a cut antenna wire glitches the radio
+    const ctrl = this.controllable && this.m.live && rx.drop <= 0;
     // sticks are smoothed a little (keyboards are all-or-nothing)
     const tIn = ctrl ? clamp(inp.thr, -1, 1) : 0, rIn = ctrl ? clamp(inp.turn, -1, 1) : 0;
     this.sThr += clamp(tIn - this.sThr, -dt * 4, dt * 4);
@@ -147,7 +151,7 @@ export class Robot {
     if (this.d.wedge) {
       const want = inv ? -1 : 1; if (want !== this.wedgeUp && Math.abs(this.up.y) > 0.3 && this.lift.ang < 0.05) this.setWedge(want);
       const lf = this.lift;
-      if (ctrl && inp.weapon !== lf.lastBtn) { lf.lastBtn = inp.weapon; if (lf.ang < 0.1) lf.hold = 0.35; }
+      if (ctrl && inp.weapon !== lf.lastBtn) { lf.lastBtn = inp.weapon; if (lf.ang < 0.1 && !this.deform.flipJam) lf.hold = 0.35; }
       if (!ctrl) lf.lastBtn = inp.weapon;
       lf.hold -= dt;
       const target = lf.hold > 0 && this.powered ? this.d.wedge.lift.max : 0;
@@ -185,7 +189,7 @@ export class Robot {
       if (!hit || Math.abs(up.y) < 0.25) {
         // wheel in the air: spins up freely, almost no current
         const wf = mot.dead ? 0 : Vm / mot.K;
-        w.omega += (wf - w.omega) * Math.min(1, dt * 10);
+        w.omega += (wf - w.omega) * Math.min(1, dt * 10); if (w.jam) w.omega = 0;
         mot.I = mot.dead ? 0 : Math.abs(u) * 0.15;
         w.contact = false; w.load = 0;
       } else {
@@ -196,22 +200,29 @@ export class Robot {
         const Fn = clamp(this.k * x + this.c * rate, 0, 60);
         w.load = Fn;
         const n = hit.n;
-        const fT = norm(sub(fwd, mul(n, dot(fwd, n)))), lat = cross(n, fT);
+        // a bent frame toes the wheels on that side in or out
+        const toe = this.deform.toe[w.side];
+        const fwdW = toe ? add(mul(fwd, Math.cos(toe)), mul(cross(up, fwd), Math.sin(toe) * (w.side === 'L' ? 1 : -1))) : fwd;
+        const fT = norm(sub(fwdW, mul(n, dot(fwdW, n)))), lat = cross(n, fT);
         let vc = B.pointVel(hit.p); if (other) vc = sub(vc, other.pointVel(hit.p));
         const vl = dot(vc, fT), vlat = dot(vc, lat);
         const wRoll = s * vl / w.r;
         let I = mot.dead ? 0 : (Vm - mot.K * wRoll) / mot.R;
         I = clamp(I, -mot.Imax, mot.Imax);
         let T = mot.K * I * mot.eta * h;
+        // armor bent into the tyre: rubbing friction, or a jammed (locked) wheel
+        if (w.rub > 0 && !w.jam) { const Tr = w.rub * 0.07; T = Math.abs(T) <= Tr && Math.abs(wRoll) < 1 ? 0 : T - Math.sign(wRoll || T) * Tr; }
         let Fd = s * T / w.r;
+        if (w.jam) { I = mot.dead ? 0 : clamp(Vm / mot.R, -mot.Imax, mot.Imax); Fd = -clamp(vl * 40, -0.8 * Fn, 0.8 * Fn); }
         const mu = 0.95 * (1 - w.dmg * 0.4), lim = mu * Fn;
         w.omega = wRoll;
-        if (Math.abs(Fd) > lim) {          // wheelspin: force limited by grip, motor spins to where its torque matches
+        if (!w.jam && Math.abs(Fd) > lim) {          // wheelspin: force limited by grip, motor spins to where its torque matches
           Fd = Math.sign(Fd) * lim * 0.88;
           const Ts = Math.abs(Fd) * w.r;
           I = Math.sign(I) * Math.min(Math.abs(I), Ts / Math.max(1e-6, mot.K * mot.eta * h));
           w.omega = mot.dead ? wRoll : (Vm - I * mot.R) / mot.K;
         }
+        if (w.jam) { w.omega = 0; }
         mot.I = I;
         let Flat = clamp(-26 * vlat, -mu * Fn, mu * Fn);
         const tot = Math.hypot(Fd, Flat);                    // friction circle: grip is shared by drive and side forces
@@ -256,7 +267,13 @@ export class Robot {
       }
       const Tm = mot.K * mot.I * mot.eta * mot.health * mot.derate;
       const sg = Math.sign(W.omega);
-      const Tloss = sg * (0.004 * (1 + W.dmg * 3) + W.cAir * W.omega * W.omega);
+      const Tloss = sg * (0.004 * (1 + W.dmg * 3) + W.cAir * W.omega * W.omega + this.deform.weaponRub * 0.09);
+      // bent blade: out of balance, shakes the robot and wears the bearings
+      if (W.bend > 0.005 && Math.abs(W.omega) > 50) {
+        const k = W.bend * Math.pow(W.omega / 1000, 2);
+        B.applyTorque(v3((this.m.rand() - 0.5) * k * 0.5, 0, (this.m.rand() - 0.5) * k * 0.5));
+        W.dmg += k * dt * 0.01;
+      }
       W.omega += (Tm - Tloss) / W.I * dt;
       if (!want && Math.abs(W.omega) < 3) W.omega = 0;
       W.angle += W.omega * dt;
@@ -328,6 +345,7 @@ export class Robot {
       arm.J -= soak * 0.8 + E * 0.1;
       if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); this.m.debris(this, 'plate', face, p); }
     }
+    if (soak > 0) this.deform.hit(face, lp, soak);
     const pass = E - soak;
     // exposed wheels take hits directly
     for (const w of this.wheels) {
@@ -341,7 +359,7 @@ export class Robot {
     if (pass <= 0.05) return;
     // energy that gets through spreads to the parts near the hit (the frame takes a share)
     const parts = [];
-    for (const w of this.wheels) parts.push({ k: 'motor', ref: w, pos: add(w.hub, v3(0, 0, -Math.sign(w.hub.z) * 0.018)), tough: 9 });
+    for (const w of this.wheels) parts.push({ k: 'motor', ref: w, pos: add(w.hub, v3(0, 0, -Math.sign(w.hub.z) * 0.018)), tough: 10 });
     parts.push({ k: 'battery', pos: this.parts.battery, tough: 15 });
     parts.push({ k: 'rx', pos: this.parts.rx, tough: 12 });
     if (this.weapon) parts.push({ k: 'weapon', pos: this.weapon.c, tough: 40 }, { k: 'wmotor', pos: this.parts.wmotor, tough: 24 });
@@ -365,9 +383,9 @@ export class Robot {
     const W = this.weapon, b = this.bat;
     return {
       V: +b.V.toFixed(2), soc: +b.soc.toFixed(3), I: +b.I.toFixed(1), bT: Math.round(b.T), bs: b.state, bd: +b.dmg.toFixed(2),
-      m: this.wheels.map((w) => [Math.round(w.motor.T), w.motor.dead ? 2 : w.motor.dmg > 0.4 ? 1 : 0, w.on ? 1 : 0, +w.motor.I.toFixed(2)]),
+      m: this.wheels.map((w) => [Math.round(w.motor.T), w.motor.dead ? 2 : w.motor.dmg > 0.4 ? 1 : 0, w.on ? 1 : 0, +w.motor.I.toFixed(2), w.jam ? 2 : w.rub > 0 ? 1 : 0]),
       w: W ? [Math.round(Math.abs(W.omega) * 60 / (2 * Math.PI)), Math.round(W.motor.T), W.broken || W.motor.dead ? 2 : W.dmg > 0.4 || W.motor.dmg > 0.4 ? 1 : 0, W.on ? 1 : 0, Math.round(0.5 * W.I * W.omega * W.omega)] : null,
-      rx: this.rx.dead ? 2 : this.rx.dmg > 0.35 ? 1 : 0, lf: this.d.wedge ? +(this.lift.ang / this.d.wedge.lift.max).toFixed(2) : null,
+      rx: this.rx.dead ? 2 : this.rx.dmg > 0.35 || this.rx.antennaCut ? 1 : 0, wr: this.deform.weaponRub > 0 ? 1 : 0, wb: W ? +((W.bend || 0)).toFixed(3) : 0, fj: this.deform.flipJam ? 1 : 0, lf: this.d.wedge ? +(this.lift.ang / this.d.wedge.lift.max).toFixed(2) : null,
       a: Object.fromEntries(Object.entries(this.armor).map(([k, a]) => [k, a.on ? +(a.J / a.max).toFixed(2) : -1])),
       c: +this.count.t.toFixed(1), inv: this.inverted ? 1 : 0, out: this.out ? 1 : 0,
     };

@@ -46,16 +46,17 @@ export class Hud {
         const [Tm, st, on] = m;
         e.className = 'mot ' + (!on ? 'gone' : st === 2 ? 'dead' : tCol(Tm) + (st === 1 ? ' dmg' : ''));
         e.querySelector('i').style.height = Math.min(100, Math.max(4, (Tm - 20) / 1.45)) + '%';
-        e.querySelector('span').textContent = !on ? 'OFF' : st === 2 ? 'DEAD' : Tm + '°';
+        e.querySelector('span').textContent = !on ? 'OFF' : st === 2 ? 'DEAD' : m[4] === 2 ? 'JAM' : m[4] === 1 ? 'RUB' : Tm + '°';
+        if (on && st !== 2 && m[4]) e.classList.add('hot');
       });
       if (tm.w) {
         const W = T.querySelector('.wpn');
         W.className = 'wpn ' + (tm.w[2] === 2 ? 'dead' : tCol(tm.w[1]) + (tm.w[3] ? ' on' : ''));
         T.querySelector('.rpm').innerHTML = (tm.w[2] === 2 ? 'BROKEN' : tm.w[0].toLocaleString('en')) + '<small>RPM</small>';
         T.querySelector('.ej').textContent = tm.w[4] + ' J';
-        T.querySelector('.wt').textContent = tm.w[1] + '°C';
+        T.querySelector('.wt').textContent = (tm.wr ? 'DRAGGING · ' : tm.wb > 0.02 ? 'BENT · ' : '') + tm.w[1] + '°C';
       }
-      if (tm.lf !== null && tm.lf !== undefined) { const W = T.querySelector('.wpn'); W.className = 'wpn lifter' + (tm.lf > 0.05 ? ' on' : ''); T.querySelector('.rpm').innerHTML = tm.lf > 0.05 ? 'FIRE!' : 'DOWN'; }
+      if (tm.lf !== null && tm.lf !== undefined) { const W = T.querySelector('.wpn'); W.className = 'wpn lifter' + (tm.lf > 0.05 ? ' on' : ''); T.querySelector('.rpm').innerHTML = tm.fj ? 'JAMMED' : tm.lf > 0.05 ? 'FIRE!' : 'DOWN'; }
       T.querySelector('.rx').className = 'rx ' + (tm.rx === 2 ? 'dead' : tm.rx === 1 ? 'warm' : 'ok');
       for (const f of FACES) { const a = tm.a[f], e = T.querySelector('.f-' + f); if (e) { e.className = 'f-' + f + ' ' + (a < 0 ? 'gone' : a < 0.35 ? 'hot' : a < 0.7 ? 'warm' : 'ok'); } }
       T.classList.toggle('isout', !!tm.out);

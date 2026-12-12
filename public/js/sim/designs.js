@@ -27,6 +27,7 @@ export const DESIGNS = {
     yawMax: 3.8,
     weapon: { type: 'hspin', c: [0.085, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 800, R: 0.12, Ilim: 14, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },   // 14 A ESC: gentle spin-up
     armor: { front: 32, back: 38, left: 40, right: 40, top: 28, bottom: 25 },
+    panels: { top: { mat: 'pc', t: 3 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'hardox', t: 2 }, back: { mat: 'al', t: 3 }, left: { mat: 'ti', t: 2 }, right: { mat: 'ti', t: 2 } },
     parts: { battery: [-0.035, 0, 0], rx: [0.015, 0, 0.022], wmotor: [0.085, 0, 0] },
     color: '#c9ced6',
   },
@@ -48,6 +49,7 @@ export const DESIGNS = {
     yawMax: 3.5,
     weapon: { type: 'drum', c: [0.078, 0, 0], axis: [0, 0, 1], r: 0.027, I: 3.3e-5, wFree: 1900, R: 0.07, Ilim: 25, eta: 0.88, teeth: 2, C: 12, G: 0.25, width: 0.072 },
     armor: { front: 45, back: 38, left: 38, right: 38, top: 28, bottom: 25 },
+    panels: { top: { mat: 'pc', t: 3 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'al', t: 3 }, back: { mat: 'al', t: 2 }, left: { mat: 'ti', t: 1.5 }, right: { mat: 'ti', t: 1.5 } },
     parts: { battery: [-0.055, 0, 0], rx: [-0.02, 0, 0.02], wmotor: [0.02, 0, 0] },
     color: '#c9ced6',
   },
@@ -68,6 +70,7 @@ export const DESIGNS = {
     yawMax: 3.2,
     weapon: null,
     armor: { front: 130, back: 70, left: 85, right: 85, top: 55, bottom: 40 },
+    panels: { top: { mat: 'ti', t: 1.5 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'hardox', t: 2.5 }, back: { mat: 'ti', t: 2 }, left: { mat: 'ti', t: 2 }, right: { mat: 'ti', t: 2 } },
     parts: { battery: [-0.045, 0, 0], rx: [-0.01, 0, 0.025] },
     color: '#c9ced6',
   },

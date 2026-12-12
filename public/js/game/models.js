@@ -72,6 +72,12 @@ export const box = (sx, sy, sz, mat, x = 0, y = 0, z = 0, r = 0.0025) => {
   const m = new THREE.Mesh(r ? new RoundedBoxGeometry(sx, sy, sz, 2, Math.min(r, sx / 2.1, sy / 2.1, sz / 2.1)) : new THREE.BoxGeometry(sx, sy, sz), mat);
   m.position.set(x, y, z); return m;
 };
+// armor plate: a box with enough vertices to be dented (see render.js 'dent')
+export const plate = (sx, sy, sz, mat, x = 0, y = 0, z = 0) => {
+  const sg = (v) => Math.max(1, Math.min(18, Math.round(v / 0.005)));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz, sg(sx), sg(sy), sg(sz)), mat);
+  m.position.set(x, y, z); m.userData.deform = true; return m;
+};
 const cyl = (r, h, mat, seg = 20) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
 // a row of screw heads on a plate (parent-local coordinates)
 function screws(parent, M, pts, up = 1) {
@@ -118,34 +124,34 @@ export function buildRobot(key, team) {
   const red = bright(0xff2020, 0.4), blk = bright(0x0a0a0a, 0.4);
   for (const [i, m] of [[0, red], [1, blk], [2, red], [3, blk]]) { const w = cyl(0.0014, hx * 1.3, m, 6); w.rotation.z = Math.PI / 2; w.position.set(cx, floorY + 0.016, -0.009 + i * 0.006); ins.add(w); }
   // top plate (painted, with the name), bottom plate, front/back plates
-  const top = box(hx * 2, t, hz * 2, M.paintPlain, cx, hy - t / 2, 0, 0.0015);
+  const top = plate(hx * 2, t, hz * 2, M.paintPlain, cx, hy - t / 2, 0);
   // painted face: a decal, text along the robot (reads upright on the TV camera when the robot faces right)
   M.paint.map = topTex(team, d.name, Math.round(512 * hz / hx));
-  const decal = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 - 0.004, hz * 2 - 0.004), M.paint);
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 - 0.004, hz * 2 - 0.004, 24, 18), M.paint); decal.userData.deform = true;
   decal.rotation.x = -Math.PI / 2; decal.position.y = t / 2 + 0.0002; top.add(decal);
   screws(top, M, plateScrews(hx * 2, hz * 2).map(([x, , z]) => [x, t / 2, z]));
   // power switch + LED
   const sw = cyl(0.004, 0.003, M.black, 12); sw.position.set(-hx * 0.6, t / 2 + 0.001, hz * 0.6); top.add(sw);
   const led = cyl(0.0018, 0.002, M.led, 8); led.position.set(-hx * 0.6 + 0.009, t / 2 + 0.001, hz * 0.6); top.add(led); parts.led = led;
   parts.armor.top = top;
-  parts.armor.bottom = box(hx * 2, t, hz * 2, M.ti, cx, -hy + t / 2, 0, 0.0015);
+  parts.armor.bottom = plate(hx * 2, t, hz * 2, M.ti, cx, -hy + t / 2, 0);
   screws(parts.armor.bottom, M, plateScrews(hx * 2, hz * 2).map(([x, , z]) => [x, -t / 2, z]), -1);
-  parts.armor.back = box(t * 1.6, hy * 2 - t * 2, hz * 2, M.alu, cx - hx + t * 0.8, 0, 0, 0.001);
-  parts.armor.front = box(t * 1.6, hy * 2 - t * 2, hz * 2, M.hazard, cx + hx - t * 0.8, 0, 0, 0.001);   // yellow-black front plate: easy to see when it's gone
+  parts.armor.back = plate(t * 1.6, hy * 2 - t * 2, hz * 2, M.alu, cx - hx + t * 0.8, 0, 0);
+  parts.armor.front = plate(t * 1.6, hy * 2 - t * 2, hz * 2, M.hazard, cx + hx - t * 0.8, 0, 0);   // yellow-black front plate: easy to see when it's gone
   const rails = d.shapes.filter((s) => s.tag === 'rail');
   if (rails.length) {
     for (const [i, side] of [[0, 'left'], [1, 'right']]) {
       const r = rails[i], grp = new THREE.Group(); grp.position.set(r.c[0], 0, r.c[2]);
       const L = r.h[0] * 2, H = r.h[1] * 2, T = r.h[2] * 2 + 0.002;
-      grp.add(box(L, H, T, M.ti, 0, 0, 0, 0.0012));
+      grp.add(plate(L, H, T, M.ti, 0, 0, 0));
       // chamfered nose
       const nose = box(0.018, H * 0.9, T, M.ti, L / 2 + 0.006, 0, 0, 0.001); nose.rotation.y = (r.c[2] < 0 ? 1 : -1) * 0.5; grp.add(nose);
       screws(grp, M, [[-L / 3, H / 2, 0], [0, H / 2, 0], [L / 3, H / 2, 0]]);
       parts.armor[side] = grp;
     }
   } else {
-    parts.armor.left = box(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, -hz + t * 0.8, 0.001);
-    parts.armor.right = box(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, hz - t * 0.8, 0.001);
+    parts.armor.left = plate(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, -hz + t * 0.8);
+    parts.armor.right = plate(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, hz - t * 0.8);
     // wheel arches so the tyres show
     for (const s of [-1, 1]) for (const w of d.wheels) if (Math.sign(w.hub[2]) === s) { const a = box(d.wheelR * 2.2, 0.004, 0.012, M.black, w.hub[0] - cx, 0.0005, s * (hz - 0.004), 0.001); top.add(a); }   // part of the lid
   }
@@ -158,7 +164,7 @@ export function buildRobot(key, team) {
   // weapon
   if (d.weapon && d.weapon.type === 'hspin') {
     const W = d.weapon, wg = new THREE.Group(); wg.position.set(...W.c);
-    const bar = new THREE.Group(); wg.add(bar);
+    const bar = new THREE.Group(); wg.add(bar); parts.bar = bar;
     // tapered bar: thick middle, beveled impactors at the tips
     bar.add(box(W.len * 0.62, 0.008, 0.026, M.steel, 0, 0, 0, 0.002));
     for (const s of [-1, 1]) {

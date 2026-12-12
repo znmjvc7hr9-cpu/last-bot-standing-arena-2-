@@ -63,6 +63,7 @@ function handleFx(list) {
   for (const e of list) {
     if (e.k === 'hit') { view3d.fxEvent(e); if (G.mode !== 'demo') sound.hit(e.E, e.kind); if (e.E > 45 && (G.mode === 'bot' || G.mode === 'duo')) G.slow = 0.6; }
     else if (e.k === 'log') { if (G.mode !== 'demo') hud.log(e, G.names); }
+    else if (e.k === 'dent' || e.k === 'crack' || e.k === 'zap') view3d.fxEvent(e);
     else if (e.k === 'go') { hud.big('FIGHT!', '', 900); if (G.mode !== 'demo') sound.horn(); }
     else if (e.k === 'over') { if (G.mode === 'demo') setTimeout(() => G.mode === 'demo' && demo(), 4000); else setTimeout(() => showResult(e), 2200); }
   }

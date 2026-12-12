@@ -297,7 +297,65 @@ export class View3D {
     for (const [id, m] of this.debris) if (!seen.has(id)) { this.scene.remove(m); this.debris.delete(id); }
   }
 
+  // a dent: push the plate's vertices in (and screws on it), smooth falloff around the hit point
+  dent(e) {
+    const R = this.robots[e.r]; if (!R) return;
+    const obj = R.parts.armor[e.face]; if (!obj) return;
+    const IN = { top: [0, -1, 0], bottom: [0, 1, 0], front: [-1, 0, 0], back: [1, 0, 0], left: [0, 0, 1], right: [0, 0, -1] }[e.face];
+    R.g.updateMatrixWorld(true);
+    const pW = R.g.localToWorld(new THREE.Vector3(...e.p));
+    const dW = new THREE.Vector3(...IN).transformDirection(R.g.matrixWorld);
+    const inv = new THREE.Matrix4(), v = new THREE.Vector3(), rel = new THREE.Vector3(), r2 = e.rad * e.rad;
+    obj.traverse((o) => {
+      if (!o.isMesh) return;
+      inv.copy(o.matrixWorld).invert();
+      const pL = pW.clone().applyMatrix4(inv), dL = dW.clone().transformDirection(inv);
+      if (o.userData.deform) {
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i); rel.copy(v).sub(pL);
+          const along = rel.dot(dL); rel.addScaledVector(dL, -along);
+          const w = Math.exp(-rel.lengthSq() / r2);
+          if (w > 0.01) { v.addScaledVector(dL, e.d * w); pos.setXYZ(i, v.x, v.y, v.z); }
+        }
+        pos.needsUpdate = true; o.geometry.computeVertexNormals(); o.geometry.computeBoundingSphere();
+      } else if (o.parent && o.parent !== R.g && o.parent.userData.deform) {
+        // a screw or boss sitting on the plate rides along with the dent
+        const pinv = new THREE.Matrix4().copy(o.parent.matrixWorld).invert();
+        const pP = pW.clone().applyMatrix4(pinv), dP = dW.clone().transformDirection(pinv);
+        rel.copy(o.position).sub(pP); const along = rel.dot(dP); rel.addScaledVector(dP, -along);
+        const w = Math.exp(-rel.lengthSq() / r2);
+        if (w > 0.01) o.position.addScaledVector(dP, e.d * w);
+      }
+    });
+  }
+  // a crack: a few dark jagged lines on the outside of the plate
+  crack(e) {
+    const R = this.robots[e.r]; if (!R) return;
+    const obj = R.parts.armor[e.face]; if (!obj) return;
+    const OUT = { top: [0, 1, 0], bottom: [0, -1, 0], front: [1, 0, 0], back: [-1, 0, 0], left: [0, 0, -1], right: [0, 0, 1] }[e.face];
+    R.g.updateMatrixWorld(true);
+    const host = obj.isMesh ? obj : obj.children.find((c) => c.isMesh) || obj;
+    const inv = new THREE.Matrix4().copy(host.matrixWorld).invert();
+    const pL = R.g.localToWorld(new THREE.Vector3(...e.p)).applyMatrix4(inv);
+    const n = new THREE.Vector3(...OUT).transformDirection(R.g.matrixWorld).transformDirection(inv);
+    const t1 = new THREE.Vector3().crossVectors(n, Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize(), t2 = new THREE.Vector3().crossVectors(n, t1);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x050505 });
+    let cur = pL.clone().addScaledVector(n, 0.0004);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2, L = 0.004 + Math.random() * 0.008;
+      const dir = t1.clone().multiplyScalar(Math.cos(a)).addScaledVector(t2, Math.sin(a));
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(L, 0.0007, 0.0007), mat);
+      seg.position.copy(cur).addScaledVector(dir, L / 2);
+      seg.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+      host.add(seg); cur.addScaledVector(dir, L * 0.9);
+    }
+  }
+
   fxEvent(e) {
+    if (e.k === 'dent') return this.dent(e);
+    if (e.k === 'crack') return this.crack(e);
+    if (e.k === 'zap') { const R = this.robots[e.r]; if (!R) return; const p = R.g.localToWorld(new THREE.Vector3(...e.p)); this.sparks.emit(p, { x: 0, y: 1, z: 0 }, 30, 1.2); this.flash.position.copy(p); this.flash.intensity = 3; return; }
     if (e.k === 'hit') {
       const E = e.E || 1, big = e.kind === 'weapon' || e.kind === 'wallspin';
       this.sparks.emit(e.p, e.n || { x: 0, y: 1, z: 0 }, Math.min(160, Math.round((big ? 10 : 3) + E * (big ? 2.2 : 1))), big ? 2.2 + Math.min(4, E / 12) : 1.2);
@@ -315,6 +373,14 @@ export class View3D {
       const fl = this.fireLights[i];
       if (s.fi) { if (Math.random() < dt * 40) this.fire.emit(p, 0.07); if (Math.random() < dt * 12) this.smoke.emit(p, 0.08); fl.position.set(p.x, p.y + 0.08, p.z); fl.intensity = 1.2 + Math.random() * 0.8; }
       else fl.intensity = 0;
+    });
+    // rubbing tyres and a dragging weapon throw sparks; a bent bar wobbles
+    view.r.forEach((s, i) => {
+      const R = this.robots[i]; if (!R || !s.tm) return;
+      const moving = Math.abs(s.cmd[0]) + Math.abs(s.cmd[1]) > 0.2;
+      s.tm.m.forEach((m, k) => { if (m[4] && moving && Math.random() < dt * (m[4] === 2 ? 30 : 14)) { const w = R.parts.wheels[k]; if (w) this.sparks.emit(w.getWorldPosition(new THREE.Vector3()), { x: 0, y: 1, z: 0 }, 3, 0.8); } });
+      if (s.tm.wr && Math.abs(s.wpw) > 80 && R.parts.weapon && Math.random() < dt * 40) this.sparks.emit(R.parts.weapon.getWorldPosition(new THREE.Vector3()), { x: 0, y: 1, z: 0 }, 5, 1.5);
+      if (R.parts.bar) R.parts.bar.rotation.x = (s.tm.wb || 0) * 2.5;
     });
     this.sparks.update(dt); this.smoke.update(dt); this.fire.update(dt);
     this.flash.intensity *= Math.max(0, 1 - dt * 14);

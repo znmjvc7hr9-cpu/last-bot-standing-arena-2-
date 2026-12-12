@@ -36,7 +36,7 @@ export class Match {
   get live() { return this.state === 'fight'; }
   log(robot, text, level = 'info') {
     const e = { t: +this.t.toFixed(2), r: robot ? robot.idx : -1, text, level };
-    this.logs.push(e); if (this.logs.length > 60) this.logs.shift();
+    this.logs.push(e); if (this.logs.length > 400) this.logs.shift();
     this.fx.push({ k: 'log', ...e });
   }
 
@@ -123,7 +123,8 @@ export class Match {
     AB.applyImpulse(mul(dir, -J * (B ? 0.65 : 1)), B ? ctr : AB.pos);
     const Enew = Math.max(0, Ew - Et * 1.3);
     W.omega = Math.sign(W.omega) * Math.sqrt(2 * Enew / W.I);
-    W.dmg += Et * (B ? 0.0012 : 0.0005);             // every hit wears the belt / bearings a little, wall hits less
+    W.dmg += Et * (B ? 0.0012 : 0.0005);
+    A.deform.weaponHit(Et);             // every hit wears the belt / bearings a little, wall hits less
     if (B) {
       B.damage(Et * 0.6, e.p, A);
       B.lastHitBy = { r: A, t: this.t };
