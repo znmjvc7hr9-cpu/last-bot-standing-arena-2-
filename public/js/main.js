@@ -7,12 +7,25 @@ import { Hud, shortMsg } from './game/hud.js';
 import { Sound } from './game/audio.js';
 import * as input from './game/input.js';
 import { Net, SnapBuffer, newCode } from './game/net.js';
+import * as GR from './sim/garage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const ui = $('#ui');
 const store = { get(k, d) { try { const v = localStorage.getItem('lbs2.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('lbs2.' + k, JSON.stringify(v)); } catch (e) { /* */ } } };
 
 const params = new URLSearchParams(location.search);
+// garage: 3 slots of your own builds, registered as designs my0..my2
+const SLOT_NAMES = ['MY BAR', 'MY DRUM', 'MY FLIPPER'];
+function slots() {
+  const s = store.get('garage', null);
+  if (Array.isArray(s) && s.length === 3) return s.map((b, i) => (b && GR.LAYOUTS[b.layout] ? b : { ...GR.clone(GR.STOCK[['bar', 'drum', 'wedge'][i]]), name: SLOT_NAMES[i] }));
+  return ['bar', 'drum', 'wedge'].map((l, i) => ({ ...GR.clone(GR.STOCK[l]), name: SLOT_NAMES[i] }));
+}
+function registerSlots() { slots().forEach((b, i) => { try { GR.register('my' + i, b); DESIGNS['my' + i].set = 3; DESIGNS['my' + i].valid = GR.validBuild(b); } catch (e) { console.warn('bad garage slot', i, e); } }); }
+registerSlots();
+const MY_KEYS = ['my0', 'my1', 'my2'];
+const buildOf = (k) => (/^my\d$/.test(k) ? slots()[+k[2]] : null);
+const isOk = (k) => DESIGNS[k] && (!DESIGNS[k].custom || DESIGNS[k].valid !== false);
 let view3d;
 try { view3d = new View3D($('#cv'), { quality: params.get('q') || store.get('quality', 'high') }); }
 catch (e) { ui.innerHTML = '<div class="screen dim"><div class="panel"><h2>WEBGL IS <span>OFF</span></h2><p>This game needs a browser with WebGL (3D graphics). Try Chrome, Edge, Firefox or Safari, and turn on hardware acceleration.</p></div></div>'; throw e; }
@@ -146,13 +159,14 @@ function home() {
         <button class="btn y big" data-go="bot">FIGHT A BOT <small>1 PLAYER</small></button>
         <button class="btn red" data-go="duo">2 PLAYERS <small>ONE KEYBOARD</small></button>
         <button class="btn blue" data-go="online">ONLINE <small>WITH A FRIEND</small></button>
+        <button class="btn ghost" data-go="garage">GARAGE <small>BUILD YOUR OWN</small></button>
         <button class="btn ghost" data-go="how">HOW IT WORKS</button>
       </div>
       <div class="tag">PROTOTYPE v0.1 · BACKGROUND: TWO BOTS FIGHTING LIVE</div>
     </div>
     <div class="corner"><button class="btn ghost sm" data-fs>FULL SCREEN (F)</button><button class="btn ghost sm" data-q>GRAPHICS: ${view3d.quality.toUpperCase()}</button><button class="btn ghost sm" data-s>SOUND: ${sound.on ? 'ON' : 'OFF'}</button></div>`, 'left');
   el.querySelector('[data-fs]').onclick = toggleFull;
-  el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ({ bot: pickBot, duo: pickDuo, online, how })[b.dataset.go]()));
+  el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ({ bot: pickBot, duo: pickDuo, online, how, garage: () => garage(0) })[b.dataset.go]()));
   el.querySelector('[data-q]').onclick = (e) => { const q = view3d.quality === 'high' ? 'low' : 'high'; view3d.setQuality(q); store.set('quality', q); e.target.textContent = 'GRAPHICS: ' + q.toUpperCase(); store.set('qualityPicked', true); };
   el.querySelector('[data-s]').onclick = (e) => { sound.setOn(!sound.on); store.set('sound', sound.on); e.target.textContent = 'SOUND: ' + (sound.on ? 'ON' : 'OFF'); };
 }
@@ -167,11 +181,13 @@ function stats(k) {
 }
 function cardSets(sel) {
   const sets = [[1, 'SET 1 · FACTORY BUILDS · METAL'], [2, 'SET 2 · GARAGE BUILDS · 3D-PRINTED, BITS FLY OFF']];
-  return sets.map(([n, t]) => `<div class="setlbl">${t}</div><div class="cards">${DESIGN_KEYS.filter((k) => (DESIGNS[k].set || 1) === n).map((k) => card(k, sel(k))).join('')}</div>`).join('');
+  return sets.map(([n, t]) => `<div class="setlbl">${t}</div><div class="cards">${DESIGN_KEYS.filter((k) => (DESIGNS[k].set || 1) === n).map((k) => card(k, sel(k))).join('')}</div>`).join('')
+    + `<div class="setlbl">YOUR GARAGE · BUILT BY YOU (EDIT IN GARAGE)</div><div class="cards">${MY_KEYS.map((k) => card(k, sel(k) + (isOk(k) ? '' : ' bad'))).join('')}</div>`;
 }
 function card(k, sel) {
   const d = DESIGNS[k];
-  return `<button class="card ${sel || ''}" data-k="${k}"><div class="who"></div><div class="wn">${d.weaponName}</div><div class="nm">${d.name}</div><p>${d.blurb}</p>${stats(k).map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.min(1, f) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</button>`;
+  const blurb = d.custom ? (isOk(k) ? 'Your build. ' + (DESIGNS[k].mass * 1000).toFixed(0) + ' g.' : 'Over the weight or budget limit: fix it in the GARAGE.') : d.blurb;
+  return `<button class="card ${sel || ''}" data-k="${k}"${d.custom && !isOk(k) ? ' disabled' : ''}><div class="who"></div><div class="wn">${d.weaponName}</div><div class="nm">${d.name}</div><p>${blurb}</p>${stats(k).map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.min(1, f) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</button>`;
 }
 
 function slowmoRow() {
@@ -180,6 +196,7 @@ function slowmoRow() {
 }
 function pickBot() {
   let me = store.get('robot', 'fang'), foe = store.get('foe', 'thumper'), lvl = store.get('level2', 'easy');
+  if (!isOk(me)) me = 'fang';
   const el = screen(`<div class="panel"><div class="spread"><h2>FIGHT A <span>BOT</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
     <h3>YOUR ROBOT</h3><div data-me>${cardSets((k) => (k === me ? 'on' : ''))}</div>
     <h3>BOT ROBOT</h3><div class="row" data-foe>${DESIGN_KEYS.map((k) => `<button class="chip ${k === foe ? 'on' : ''}" data-k="${k}">${DESIGNS[k].name}</button>`).join('')}<button class="chip" data-k="random">RANDOM</button></div>
@@ -199,6 +216,7 @@ function pickBot() {
 
 function pickDuo() {
   let a = store.get('robot', 'fang'), b = store.get('robot2', 'thumper');
+  if (!isOk(a)) a = 'fang'; if (!isOk(b)) b = 'thumper';
   const el = screen(`<div class="panel"><div class="spread"><h2>2 PLAYERS · <span>ONE KEYBOARD</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
     <p>RED drives with <b>W A S D</b> and switches the weapon with <b>SPACE</b>. BLUE drives with the <b>ARROWS</b> and uses <b>ENTER</b>. Two gamepads work too.</p>
     <h3 style="color:var(--red)">RED · PLAYER 1</h3><div data-a>${cardSets((k) => (k === a ? 'on' : ''))}</div>
@@ -210,6 +228,66 @@ function pickDuo() {
   group('[data-a]', (k) => (a = k)); group('[data-b]', (k) => (b = k), 'p2');
   el.querySelector('[data-back]').onclick = home;
   el.querySelector('[data-go]').onclick = () => { store.set('robot', a); store.set('robot2', b); G.mode = 'duo'; closeUi(); startMatch({ robots: [a, b], names: ['RED', 'BLUE'], ctrl: ['p1', 'p2'], you: [0, 1] }); };
+}
+
+// ---------------------------------------------------------------- GARAGE: your own robot from parts
+function garage(slot) {
+  const all = slots(); let b = GR.clone(all[slot]);
+  const chips = (key, opts, cur, attr = '') => `<div class="row g-row" data-opt="${key}" ${attr}>${opts.map(([k, t]) => `<button class="chip ${String(k) === String(cur) ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
+  const draw = () => {
+    const a = GR.analyze(b), L = b.layout, spin = L !== 'wedge';
+    const bar = (v, max, unit, bad) => `<div class="g-meter ${bad ? 'over' : ''}"><i style="width:${Math.min(100, (v / max) * 100)}%"></i><b>${v} ${unit} / ${max} ${unit}</b></div>`;
+    const st = [['TOP SPEED', a.speed / 3, a.speed.toFixed(2) + ' m/s'], ['PUSH', a.push / 6, a.push.toFixed(1) + ' N'], ['WEAPON', a.wpnE / 110, spin ? Math.round(a.wpnE) + ' J' : 'FLIPPER'], ['SPIN-UP', spin ? 1 - Math.min(1, a.spin / 3.5) : 0, spin ? a.spin.toFixed(1) + ' s' : '—'], ['ARMOR', a.armorJ / 600, a.armorJ + ' J']];
+    const armorRows = Object.keys(GR.GROUPS).map((g) => {
+      const [m, t] = b.armor[g];
+      return `<h4>${GR.GROUP_NAMES[g]}</h4>${chips('mat:' + g, Object.entries(GR.MATERIALS).map(([k, x]) => [k, x.name.replace(' (3D PRINT)', '').replace(' (FLEXIBLE PRINT)', '')]), m)}${chips('t:' + g, GR.MATERIALS[m].t.map((x) => [x, x + ' mm']), t)}`;
+    }).join('');
+    const el = screen(`<div class="panel garage"><div class="spread"><h2>GARAGE · <span>BUILD YOUR OWN</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
+      <div class="row" data-slot>${all.map((x, i) => `<button class="chip ${i === slot ? 'on' : ''}" data-k="${i}">SLOT ${i + 1} · ${(x.name || '').toUpperCase()}</button>`).join('')}</div>
+      <div class="g-grid"><div class="g-parts">
+        <h3>NAME</h3><input class="txt" data-nm maxlength="12" value="${(b.name || '').toUpperCase()}">
+        <h3>FRAME LAYOUT</h3>${chips('layout', Object.entries(GR.LAYOUTS).map(([k, x]) => [k, x.name]), L)}
+        <h3>FRAME MATERIAL</h3>${chips('frame', Object.entries(GR.FRAMES).map(([k, x]) => [k, x.name]), b.frame)}<p class="g-note">${GR.FRAMES[b.frame].note}</p>
+        <h3>ARMOR</h3>${armorRows}
+        <h3>DRIVE MOTORS</h3>${chips('drive', Object.entries(GR.DRIVE).map(([k, x]) => [k, x.name]), b.drive)}<p class="g-note">${GR.DRIVE[b.drive].note}</p>
+        <h3>GEARING</h3>${chips('gear', Object.entries(GR.GEAR).map(([k, x]) => [k, x.name]), b.gear)}
+        <h3>BATTERY</h3>${chips('battery', Object.entries(GR.BATTERIES).map(([k, x]) => [k, x.name]), b.battery)}
+        ${spin ? `<h3>WEAPON MOTOR</h3>${chips('wmotor', Object.entries(GR.WMOTOR).map(([k, x]) => [k, x.name]), b.wmotor)}<p class="g-note">${GR.WMOTOR[b.wmotor].note}</p>
+        <h3>WEAPON ESC</h3>${chips('wesc', Object.entries(GR.WESC).map(([k, x]) => [k, x.name]), b.wesc)}
+        <h3>WEAPON SIZE</h3>${chips('wsize', Object.entries(GR.WSIZE[L]).map(([k, x]) => [k, x.name]), b.wsize)}`
+        : `<h3>FLIPPER</h3>${chips('flip', Object.entries(GR.FLIP).map(([k, x]) => [k, x.name]), b.flip)}`}
+      </div><div class="g-side">
+        <h3>WEIGHT</h3>${bar(a.g, GR.MAX_G, 'g', a.g > GR.MAX_G)}
+        <h3>PARTS BUDGET</h3>${bar(a.usd, GR.BUDGET, '$', a.usd > GR.BUDGET)}
+        <div class="g-stats">${st.map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.max(0, Math.min(1, f)) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</div>
+        <div class="g-warn">${a.warnings.map((w) => `<div class="${w.lvl}">${w.t}</div>`).join('') || '<div class="ok">READY TO FIGHT</div>'}</div>
+        <details class="g-bill"><summary>PARTS LIST</summary>${a.lines.map((l) => `<div><span>${l.name}</span><b>${Math.round(l.g)} g · $${Math.round(l.usd)}</b></div>`).join('')}</details>
+        <div class="row" style="margin-top:14px;gap:8px"><button class="btn ghost sm" data-reset>RESET TO STOCK</button><button class="btn y" data-save ${a.ok ? '' : 'disabled'}>SAVE</button><button class="btn red" data-test ${a.ok ? '' : 'disabled'}>SAVE + TEST FIGHT</button></div>
+      </div></div></div>`);
+    el.querySelector('.g-parts').scrollTop = scroll;
+    el.querySelector('.g-parts').addEventListener('scroll', (e) => (scroll = e.target.scrollTop));
+    el.querySelector('[data-nm]').oninput = (e) => (b.name = e.target.value.toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 12));
+    el.querySelectorAll('[data-slot] [data-k]').forEach((x) => (x.onclick = () => garage(+x.dataset.k)));
+    el.querySelectorAll('[data-opt]').forEach((row) => row.querySelectorAll('[data-k]').forEach((x) => (x.onclick = () => {
+      const [what, g] = row.dataset.opt.split(':'), v = x.dataset.k;
+      if (what === 'layout') { if (v !== b.layout) b = { ...GR.clone(GR.STOCK[v]), name: b.name, armor: b.armor }; }
+      else if (what === 'mat') { const ts = GR.MATERIALS[v].t; const cur = b.armor[g][1]; b.armor[g] = [v, ts.reduce((p, q) => (Math.abs(q - cur) < Math.abs(p - cur) ? q : p), ts[0])]; }
+      else if (what === 't') b.armor[g][1] = +v;
+      else if (what === 'wesc') b.wesc = +v;
+      else b[what] = v;
+      draw();
+    })));
+    el.querySelector('[data-back]').onclick = home;
+    el.querySelector('[data-reset]').onclick = () => { b = { ...GR.clone(GR.STOCK[b.layout]), name: b.name }; draw(); };
+    const save = () => { const s2 = slots(); s2[slot] = { ...b, name: (b.name || SLOT_NAMES[slot]).toUpperCase() }; store.set('garage', s2); registerSlots(); };
+    el.querySelector('[data-save]').onclick = () => { if (!GR.analyze(b).ok) return; save(); hud.toast('SAVED'); garage(slot); };
+    el.querySelector('[data-test]').onclick = () => {
+      if (!GR.analyze(b).ok) return; save(); const k = 'my' + slot; store.set('robot', k);
+      G.mode = 'bot'; closeUi(); startMatch({ robots: [k, 'thumper'], names: ['YOU', 'TARGET · THUMPER'], ctrl: ['solo', 'bot'], level: 'dummy', you: [0] });
+    };
+  };
+  let scroll = 0;
+  draw();
 }
 
 function how() {
@@ -232,6 +310,7 @@ function how() {
 // ------------------------------------------------------------------ online
 function online() {
   let me = store.get('robot', 'fang');
+  if (!isOk(me)) me = 'fang';
   const el = screen(`<div class="panel"><div class="spread"><h2>ONLINE · <span>WITH A FRIEND</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
     <h3>YOUR ROBOT</h3><div data-me>${cardSets((k) => (k === me ? 'on' : ''))}</div>
     <h3>YOUR NAME</h3><input class="txt" data-name maxlength="12" value="${store.get('name', '')}" placeholder="PLAYER">
@@ -240,8 +319,8 @@ function online() {
   el.querySelectorAll('[data-me] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-me] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); me = b.dataset.k; }));
   el.querySelector('[data-back]').onclick = home;
   const name = () => (el.querySelector('[data-name]').value.trim().toUpperCase().replace(/[^A-Z0-9 _-]/g, '') || 'PLAYER').slice(0, 12);
-  el.querySelector('[data-create]').onclick = () => { store.set('robot', me); store.set('name', name()); lobby({ create: true, code: newCode(), robot: me, name: name() }); };
-  el.querySelector('[data-join]').onclick = () => { const c = el.querySelector('[data-code]').value.trim().toUpperCase(); if (c.length < 4) return; store.set('robot', me); store.set('name', name()); lobby({ create: false, code: c, robot: me, name: name() }); };
+  el.querySelector('[data-create]').onclick = () => { store.set('robot', me); store.set('name', name()); lobby({ create: true, code: newCode(), robot: me, build: buildOf(me), name: name() }); };
+  el.querySelector('[data-join]').onclick = () => { const c = el.querySelector('[data-code]').value.trim().toUpperCase(); if (c.length < 4) return; store.set('robot', me); store.set('name', name()); lobby({ create: false, code: c, robot: me, build: buildOf(me), name: name() }); };
 }
 
 function lobby(o) {
@@ -258,16 +337,22 @@ function lobby(o) {
   G.net = new Net({
     code: o.code, create: o.create, name: o.name, onStatus: st,
     onPeer: (join) => { if (!join) { L.friend = null; const b = $('[data-go]'); if (b) b.disabled = true; $('[data-p1]') && ($('[data-p1]').textContent = '…'); $('[data-r1]') && ($('[data-r1]').textContent = ''); if (G.mode === 'host') { endOnline('YOUR FRIEND LEFT'); } } },
-    onLink: () => { if (!o.create) G.net.send({ k: 'hello', name: o.name, robot: o.robot }); },
+    onLink: () => { if (!o.create) G.net.send({ k: 'hello', name: o.name, robot: o.robot, build: o.build }); },
     onClose: (why) => { if (G.net && G.net.closed) { if (G.mode === 'guest' || G.mode === 'host') endOnline(why === 'host left' ? 'THE HOST LEFT' : 'CONNECTION LOST'); else st(why === 'noroom' ? 'NO ROOM WITH THAT CODE' : why === 'taken' ? 'CODE TAKEN' : 'DISCONNECTED'); } },
     onApp: (m) => {
       if (o.create) {
-        if (m.k === 'hello') { L.friend = m; $('[data-p1]').textContent = m.name; $('[data-r1]').textContent = DESIGNS[m.robot] ? DESIGNS[m.robot].name : '?'; const b = $('[data-go]'); if (b) b.disabled = false; G.net.send({ k: 'lobby', host: o.name, robot: o.robot }); }
+        if (m.k === 'hello') {
+          if (m.build) { if (!GR.validBuild(m.build)) return; GR.register('net1', { ...m.build, name: m.build.name }); m.robot = 'net1'; } else if (!DESIGN_KEYS.includes(m.robot)) return;
+          L.friend = m; $('[data-p1]').textContent = m.name; $('[data-r1]').textContent = DESIGNS[m.robot] ? DESIGNS[m.robot].name : '?'; const b = $('[data-go]'); if (b) b.disabled = false; G.net.send({ k: 'lobby', host: o.name, robot: o.robot, rname: DESIGNS[o.robot].name }); }
         else if (m.k === 'in') G.guestIn = { thr: +m.thr || 0, turn: +m.turn || 0, weapon: !!m.weapon };
         else if (m.k === 'rematch' && G.mode === 'host' && G.match && G.match.state === 'over') hostStart();
       } else {
-        if (m.k === 'lobby') { $('[data-p0]') && ($('[data-p0]').textContent = m.host); $('[data-r0]') && ($('[data-r0]').textContent = DESIGNS[m.robot].name); }
-        else if (m.k === 'setup') { G.mode = 'guest'; closeUi(); guestStart(m); }
+        if (m.k === 'lobby') { $('[data-p0]') && ($('[data-p0]').textContent = m.host); $('[data-r0]') && ($('[data-r0]').textContent = m.rname || (DESIGNS[m.robot] ? DESIGNS[m.robot].name : '?')); }
+        else if (m.k === 'setup') {
+          if (m.builds) m.builds.forEach((b, i) => { if (b) { if (!GR.validBuild(b)) return; GR.register('net' + i, b); m.robots[i] = 'net' + i; } });
+          if (!m.robots.every((k) => DESIGNS[k])) return;
+          G.mode = 'guest'; closeUi(); guestStart(m);
+        }
         else if (m.k === 'snap' && G.mode === 'guest' && G.buf) G.buf.push(m.v);
         else if (m.k === 'fx' && G.mode === 'guest') handleFx(m.l);
       }
@@ -275,7 +360,8 @@ function lobby(o) {
   });
   const hostStart = () => {
     if (!L.friend) return;
-    const setup = { robots: [o.robot, L.friend.robot], names: [o.name, L.friend.name], seed: (Math.random() * 1e9) | 0 };
+    const mine = o.build ? 'net0' : o.robot; if (o.build) GR.register('net0', o.build);
+    const setup = { robots: [mine, L.friend.robot], names: [o.name, L.friend.name], seed: (Math.random() * 1e9) | 0, builds: [o.build || null, L.friend.build || null] };
     G.mode = 'host'; closeUi();
     G.net.send({ k: 'setup', ...setup }, true);
     startMatch({ ...setup, ctrl: ['solo', 'net'], you: [0] });

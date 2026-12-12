@@ -77,7 +77,8 @@ export class Hud {
       if (this.built[i] !== s.k) this.build(i, s, youIdx.includes(i));
       const T = this.tele[i], tm = s.tm;
       T.querySelector('.v').innerHTML = tm.V.toFixed(2) + '<small>V</small>';
-      T.querySelector('.v').className = 'v ' + (tm.V < 6.4 ? 'crit' : tm.V < 7.0 ? 'warm' : '');
+      const nc = (DESIGNS[s.k] && DESIGNS[s.k].battery ? DESIGNS[s.k].battery.cells : 2) / 2;
+      T.querySelector('.v').className = 'v ' + (tm.V < 6.4 * nc ? 'crit' : tm.V < 7.0 * nc ? 'warm' : '');
       // battery as 4 cells, like a phone
       const lvl = tm.bs === 'ok' ? tm.soc * 4 : 0, cls = lvl <= 1 ? 'crit' : lvl <= 2 ? 'warm' : 'ok';
       T.querySelectorAll('.cells i').forEach((c, k) => { const f = Math.max(0, Math.min(1, lvl - k)); c.style.setProperty('--f', f); c.className = f > 0 ? cls : ''; });

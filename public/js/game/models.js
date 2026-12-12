@@ -113,8 +113,8 @@ export function makeWheel(d, M) {
 export function buildRobot(key, team) {
   const d = DESIGNS[key], M = mats(team, d.name), g = new THREE.Group(), parts = { wheels: [], armor: {}, M, bitList: [] };
   // printed robots: each plate in its own plastic
-  const pm = (face, dflt) => { if (d.style !== 'printed') return dflt; const m = d.panels[face].mat; return m === 'pla' ? M.printed : m === 'tpu' ? M.tpu : dflt; };
-  if (d.style === 'printed') { M.paintPlain.color.setHex(team ? 0x3d74e0 : 0xe0453a); M.paintPlain.map = layerTex(); M.paintPlain.roughness = 0.78; M.paintPlain.metalness = 0; }
+  const pm = (face, dflt) => { const m = d.panels && d.panels[face] && d.panels[face].mat; return m === 'pla' ? M.printed : m === 'tpu' ? M.tpu : dflt; };
+  if (d.style === 'printed' || (d.panels && ['pla', 'tpu'].includes(d.panels.top.mat))) { M.paintPlain.color.setHex(team ? 0x3d74e0 : 0xe0453a); M.paintPlain.map = layerTex(); M.paintPlain.roughness = 0.78; M.paintPlain.metalness = 0; }
   const core = d.shapes.find((s) => s.tag === 'chassis');
   const [cx] = core.c, [hx, hy, hz] = core.h, t = 0.003;
   // insides, seen when armor comes off. Bright, clearly "not a lid": yellow LiPo, green boards, red/black wires

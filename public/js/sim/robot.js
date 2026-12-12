@@ -67,7 +67,7 @@ export class Robot {
     this.c = 2 * Math.sqrt(this.k * d.mass / nW) * 0.6;
     // weapon
     if (d.weapon) {
-      const w = d.weapon, V0 = 7.4;
+      const w = d.weapon, V0 = 3.7 * ((d.battery || BATTERY_2S_650).cells);
       const K = V0 / w.wFree;
       const Tm = K * (0.04 * V0 / w.R) * w.eta;                   // motor torque left at 96 % of free speed (air drag + bearings)
       this.weapon = {
@@ -77,7 +77,7 @@ export class Robot {
       };
     } else this.weapon = null;
     // battery
-    const b = BATTERY_2S_650;
+    const b = d.battery || BATTERY_2S_650;
     this.bat = { soc: 1, cap: b.ah * 3600, R: b.R, C: b.C, G: b.G, T: AMB, dmg: 0, I: 0, V: 8.4, state: 'ok', stateT: 0, cells: b.cells };
     this.rx = { dmg: 0, dead: false, drop: 0, brown: 0 };
     // armor
@@ -145,7 +145,7 @@ export class Robot {
     if (ctrl && this.grounded) this.gyroI = clamp((this.gyroI || 0) + err * dt * 1.5, -0.4, 0.4); else this.gyroI = 0;
     const turn = ctrl ? clamp(this.sTurn * 0.35 + err * 0.32 + this.gyroI, -1, 1) : 0;
     // ESC low-voltage cutoff: throttle back when the pack sags
-    const lvc = clamp((this.bat.V - 5.6) / 0.8, 0, 1);
+    const lvc = clamp((this.bat.V - 2.8 * this.bat.cells) / (0.4 * this.bat.cells), 0, 1);
     let L = clamp(thr + turn, -1, 1) * lvc, R = clamp(thr - turn, -1, 1) * lvc;
     this.cmd = { L, R };
     // hinged wedge follows gravity; on DOORSTOP a servo lifts it: every press of the weapon button = one lift
@@ -259,7 +259,7 @@ export class Robot {
         let I = (u * V - mot.K * W.omega) / mot.R;
         // the ESC holds back so the pack doesn't sag below ~5.8 V (otherwise the receiver would brown out)
         const bat = this.bat, Rint = bat.R * (1 + bat.dmg * 4);
-        const room = Math.max(0, (bat.cells * cellOCV(bat.soc) - 5.8) / Rint - Ibat);
+        const room = Math.max(0, (bat.cells * cellOCV(bat.soc) - 2.9 * bat.cells) / Rint - Ibat);
         W.onT = (W.onT || 0) + dt;
         const soft = clamp(0.35 + W.onT / 0.8, 0.35, 1);            // ESC soft start
         const lim = Math.min(mot.Ilim * lvc * soft, room);
