@@ -45,6 +45,14 @@ export class Robot {
       pos: v3(spawn.x, d.wheelR + 0.001, spawn.z), q: qaxis(v3(0, 1, 0), spawn.yaw), shapes, linDamp: 0.08, angDamp: 0.6,
     });
     this.shapeByTag = (t) => this.body.shapes.filter((s) => s.tag === t);
+    for (const s of this.body.shapes) if (s.tag === 'weapon' || s.tag === 'wedge') s.special = true;
+    // body hull for robot-vs-robot contact: chassis, side rails and wheels as one solid box
+    {
+      let x0 = Infinity, x1 = -Infinity, z1 = 0, y1 = d.wheelR;
+      for (const s of d.shapes) if (s.tag === 'chassis' || s.tag === 'rail') { x0 = Math.min(x0, s.c[0] - s.h[0]); x1 = Math.max(x1, s.c[0] + s.h[0]); z1 = Math.max(z1, Math.abs(s.c[2]) + s.h[2]); y1 = Math.max(y1, s.h[1]); }
+      for (const w of d.wheels) { x0 = Math.min(x0, w.hub[0] - d.wheelR); x1 = Math.max(x1, w.hub[0] + d.wheelR); z1 = Math.max(z1, Math.abs(w.hub[2]) + d.wheelW / 2); }
+      this.body.setHull(v3((x0 + x1) / 2, 0, 0), v3((x1 - x0) / 2, y1 - 0.002, z1));
+    }
     this.wedgeUp = 1; this.sThr = 0; this.sTurn = 0;
     this.lift = { ang: 0, omega: 0, hold: 0, lastBtn: false, I: 0 };
     if (d.wedge) this.setWedge(1);

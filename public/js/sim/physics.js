@@ -71,8 +71,10 @@ export class Body {
       const lp = s.type === 'box' ? boxPoints(s.h) : cylPoints(s.r, s.hh);
       for (const p of lp) { const bp = add(s.c, qrot(s.q, p)); this.pts.push({ p: bp, s }); R = Math.max(R, len(bp)); }
     }
+    if (this.hull) for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) R = Math.max(R, len(v3(this.hull.c.x + sx * this.hull.h.x, this.hull.c.y + sy * this.hull.h.y, this.hull.c.z + sz * this.hull.h.z)));
     this.radius = R;
   }
+  setHull(c, h) { this.hull = { c, h }; this.hullShape = { type: 'box', c, h, q: { x: 0, y: 0, z: 0, w: 1 }, tag: 'chassis', mu: 0.45, e: 0.15, on: true }; this.rebuild(); }
   invIw(v) { const l = qinv(this.q, v); return qrot(this.q, v3(l.x * this.invI.x, l.y * this.invI.y, l.z * this.invI.z)); }
   Iw(v) { const l = qinv(this.q, v); return qrot(this.q, v3(l.x * this.I.x, l.y * this.I.y, l.z * this.I.z)); }
   toWorld(p) { return add(this.pos, qrot(this.q, p)); }
@@ -195,12 +197,19 @@ export class World {
       if (B.kind === 'debris') continue;                          // robots ignore debris shapes; debris points still hit robots
       if (A.ghost) continue;                                      // freshly torn-off parts fly clear first
       if (len(sub(A.pos, B.pos)) > A.radius + B.radius + 0.01) continue;
+      // two robots: their bodies (chassis + wheels) collide as solid boxes (SAT, never tunnels or locks up);
+      // sample points still handle weapons and wedges, which reach outside those boxes
+      const hulls = A.hull && B.hull;
+      if (hulls && i < j) this.hullContacts(A, B, C);
       for (const pt of A.pts) {
         const p = A.toWorld(pt.p);
         if (len(sub(p, B.pos)) > B.radius + 0.002) continue;
         let hit = null, hs = null;
-        for (const s of B.shapes) {
+        // a spinning weapon meets the other robot's whole body (wheels too), so it can't slip inside it
+        const targets = hulls && pt.s.tag === 'weapon' ? [...B.shapes, B.hullShape] : B.shapes;
+        for (const s of targets) {
           if (!s.on) continue;
+          if (hulls && !pt.s.special && !s.special) continue;
           const h = pointInShape(p, B, s);
           if (h && (!hit || h.depth < hit.depth)) { hit = h; hs = s; }
         }
@@ -230,6 +239,42 @@ export class World {
     }
     this.events = [...ev.values()];
     return this.events;
+  }
+
+  // separating-axis test between the hull boxes of two robots; adds up to 8 contacts sharing one normal
+  hullContacts(A, B, C) {
+    const box = (b) => {
+      const c = b.toWorld(b.hull.c), ax = [b.dirWorld(v3(1, 0, 0)), b.dirWorld(v3(0, 1, 0)), b.dirWorld(v3(0, 0, 1))], h = [b.hull.h.x, b.hull.h.y, b.hull.h.z];
+      const verts = [];
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) verts.push(add(c, add(add(mul(ax[0], sx * h[0]), mul(ax[1], sy * h[1])), mul(ax[2], sz * h[2]))));
+      return { c, ax, h, verts };
+    };
+    const a = box(A), b = box(B), d = sub(a.c, b.c);
+    const axes = [...a.ax, ...b.ax];
+    for (const u of a.ax) for (const w of b.ax) { const x = cross(u, w), l = len(x); if (l > 1e-3) axes.push(mul(x, 1 / l)); }
+    let best = null;
+    for (let k = 0; k < axes.length; k++) {
+      const L = axes[k];
+      const rA = a.h[0] * Math.abs(dot(a.ax[0], L)) + a.h[1] * Math.abs(dot(a.ax[1], L)) + a.h[2] * Math.abs(dot(a.ax[2], L));
+      const rB = b.h[0] * Math.abs(dot(b.ax[0], L)) + b.h[1] * Math.abs(dot(b.ax[1], L)) + b.h[2] * Math.abs(dot(b.ax[2], L));
+      const o = rA + rB - Math.abs(dot(d, L));
+      if (o <= 0) return;                                    // a separating axis: not touching
+      let score = k < 6 ? o : o * 1.08 + 0.0005;              // prefer face axes (steadier)
+      if (Math.abs(L.y) > 0.7) score *= 1.8;                  // and sideways pushes over stacking robots on top of each other
+      if (!best || score < best.score) best = { n: dot(d, L) < 0 ? mul(L, -1) : L, o, score };
+    }
+    const n = best.n, depth = best.o;
+    const inside = (p, q) => { const l = sub(p, q.c); return Math.abs(dot(l, q.ax[0])) <= q.h[0] + 1e-4 && Math.abs(dot(l, q.ax[1])) <= q.h[1] + 1e-4 && Math.abs(dot(l, q.ax[2])) <= q.h[2] + 1e-4; };
+    const hiB = Math.max(...b.verts.map((v) => dot(v, n))), loA = Math.min(...a.verts.map((v) => dot(v, n)));
+    const pts = [];
+    for (const v of a.verts) if (inside(v, b)) pts.push({ p: v, d: Math.min(depth, hiB - dot(v, n)) });
+    for (const v of b.verts) if (inside(v, a)) pts.push({ p: v, d: Math.min(depth, dot(v, n) - loA) });
+    if (!pts.length) {                                       // edge against edge
+      const sA = a.verts.reduce((m, v) => (dot(v, n) < dot(m, n) ? v : m)), sB = b.verts.reduce((m, v) => (dot(v, n) > dot(m, n) ? v : m));
+      pts.push({ p: mul(add(sA, sB), 0.5), d: depth });
+    }
+    pts.sort((x, y) => y.d - x.d);
+    for (const q of pts.slice(0, 4)) C.push(this.mk(A, B, q.p, n, Math.max(0, Math.min(q.d, 0.05)), 0.45, 0.15, 'chassis', 'chassis'));
   }
 
   mk(a, b, p, n, depth, mu, e, tagA, tagB) { return { a, b, p, n, depth, mu, e, tagA, tagB, jn: 0, jt1: 0, jt2: 0 }; }
