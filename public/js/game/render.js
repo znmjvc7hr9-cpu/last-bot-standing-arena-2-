@@ -270,7 +270,7 @@ export class View3D {
         P.blur.material.opacity = blurK * 0.2;
         P.weapon.visible = blurK < 0.98 || Math.random() < 0.35;
       }
-      if (P.wedge) { const w = P.wedgeDef, up = s.wu || 1; P.wedge.position.set(w.hinge[0], -w.hinge[1] * up, 0); P.wedge.rotation.z = Math.atan2(-(w.tip[1] - w.hinge[1]) * up, w.tip[0] - w.hinge[0]); }
+      if (P.wedge) { const w = P.wedgeDef, up = s.wu || 1, lf = (s.tm && s.tm.lf) || 0; P.wedge.position.set(w.hinge[0], -w.hinge[1] * up, 0); P.wedge.rotation.z = Math.atan2(-(w.tip[1] - w.hinge[1]) * up, w.tip[0] - w.hinge[0]) + up * lf * (w.lift ? w.lift.max : 0); }
       // battered armor gets darker
       const a = s.tm && s.tm.a;
       if (a) { const k = a.top >= 0 ? 0.45 + 0.55 * a.top : 1; P.M.paint.color.setScalar(k); P.M.paintPlain.color.setHex(PAINT[i]).multiplyScalar(k); }

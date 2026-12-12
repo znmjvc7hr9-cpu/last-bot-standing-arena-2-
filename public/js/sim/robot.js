@@ -45,7 +45,8 @@ export class Robot {
       pos: v3(spawn.x, d.wheelR + 0.001, spawn.z), q: qaxis(v3(0, 1, 0), spawn.yaw), shapes, linDamp: 0.08, angDamp: 0.6,
     });
     this.shapeByTag = (t) => this.body.shapes.filter((s) => s.tag === t);
-    this.wedgeUp = 1;
+    this.wedgeUp = 1; this.sThr = 0; this.sTurn = 0;
+    this.lift = { ang: 0, omega: 0, hold: 0, lastBtn: false, I: 0 };
     if (d.wedge) this.setWedge(1);
     // drive
     const nW = d.wheels.length;
@@ -85,10 +86,14 @@ export class Robot {
   setWedge(up) {
     this.wedgeUp = up;
     const s = this.shapeByTag('wedge')[0], w = this.d.wedge;
-    const hx = w.hinge[0], hy = -w.hinge[1] * up, tx = w.tip[0], ty = -w.tip[1] * up;
-    s.c = v3((hx + tx) / 2, (hy + ty) / 2, 0);
-    s.q = qaxis(v3(0, 0, 1), Math.atan2(ty - hy, tx - hx));
-    s.h = v3(Math.hypot(tx - hx, ty - hy) / 2, 0.0025, s.h.z);
+    const hx = w.hinge[0], hy = -w.hinge[1] * up, L = Math.hypot(w.tip[0] - hx, w.tip[1] - w.hinge[1]);
+    const a = Math.atan2(-w.tip[1] * up - hy, w.tip[0] - hx) + up * (this.lift ? this.lift.ang : 0);
+    // collision box is thicker than the 5 mm plate (so nothing tunnels through it while it lifts); the extra
+    // thickness is on the underside and the wedge never props the robot on the floor (noPlanes)
+    const th = 0.011, off = th - 0.0025, nx = -Math.sin(a) * up, ny = Math.cos(a) * up;
+    s.c = v3(hx + Math.cos(a) * L / 2 - nx * off, hy + Math.sin(a) * L / 2 - ny * off, 0);
+    s.q = qaxis(v3(0, 0, 1), a);
+    s.h = v3(L / 2, th, s.h.z); s.noPlanes = true;
     this.body.rebuild();
   }
 
@@ -110,18 +115,38 @@ export class Robot {
       if (this.m.t - (this.lastBrown || -9) > 4) this.m.log(this, 'BATTERY SAG: RECEIVER BROWNED OUT', 'warn');
       this.lastBrown = this.m.t;
     }
-    if (rx.drop > 0) rx.drop -= dt;
-    else if (rx.dmg > 0.25 && this.m.rand() < rx.dmg * rx.dmg * 0.012) { rx.drop = 0.12 + this.m.rand() * 0.35; this.log('glitch', 'RADIO GLITCHING: LOOSE WIRE', 'warn'); }
-    const ctrl = this.controllable && rx.drop <= 0 && this.m.live;
-    let thr = ctrl ? clamp(inp.thr, -1, 1) : 0, turn = ctrl ? clamp(inp.turn, -1, 1) * 0.7 : 0;   // turn dual-rate, like a real transmitter
+    // (radio glitches from damaged wiring are switched off for now; a destroyed receiver still means no control)
+    const ctrl = this.controllable && this.m.live;
+    // sticks are smoothed a little (keyboards are all-or-nothing)
+    const tIn = ctrl ? clamp(inp.thr, -1, 1) : 0, rIn = ctrl ? clamp(inp.turn, -1, 1) : 0;
+    this.sThr += clamp(tIn - this.sThr, -dt * 4, dt * 4);
+    this.sTurn += clamp(rIn - this.sTurn, -dt * 7, dt * 7);
+    let thr = this.sThr;
     const inv = this.inverted;
     if (inv) thr = -thr;                               // auto "invert controls", like a real transmitter switch
+    // steering gyro (like the heading gyro in RC receivers): the stick asks for a turn RATE, the gyro mixes in
+    // whatever left/right difference it takes — it also fights the kick when the weapon spins up
+    const rate = -this.sTurn * this.d.yawMax;          // stick right = clockwise from above = negative yaw rate
+    const err = B.w.y - rate;
+    if (ctrl && this.grounded) this.gyroI = clamp((this.gyroI || 0) + err * dt * 1.5, -0.4, 0.4); else this.gyroI = 0;
+    const turn = ctrl ? clamp(this.sTurn * 0.35 + err * 0.32 + this.gyroI, -1, 1) : 0;
     // ESC low-voltage cutoff: throttle back when the pack sags
     const lvc = clamp((this.bat.V - 5.6) / 0.8, 0, 1);
     let L = clamp(thr + turn, -1, 1) * lvc, R = clamp(thr - turn, -1, 1) * lvc;
     this.cmd = { L, R };
-    // hinged wedge follows gravity
-    if (this.d.wedge) { const want = inv ? -1 : 1; if (want !== this.wedgeUp && Math.abs(this.up.y) > 0.3) this.setWedge(want); }
+    // hinged wedge follows gravity; on DOORSTOP a servo lifts it: every press of the weapon button = one lift
+    if (this.d.wedge) {
+      const want = inv ? -1 : 1; if (want !== this.wedgeUp && Math.abs(this.up.y) > 0.3 && this.lift.ang < 0.05) this.setWedge(want);
+      const lf = this.lift;
+      if (ctrl && inp.weapon !== lf.lastBtn) { lf.lastBtn = inp.weapon; if (lf.ang < 0.1) lf.hold = 0.35; }
+      if (!ctrl) lf.lastBtn = inp.weapon;
+      lf.hold -= dt;
+      const target = lf.hold > 0 && this.powered ? this.d.wedge.lift.max : 0;
+      const step = clamp(target - lf.ang, -this.d.wedge.lift.speed * dt, this.d.wedge.lift.speed * dt);
+      lf.omega = step / dt; lf.ang += step;
+      if (Math.abs(step) > 1e-6) this.setWedge(this.wedgeUp);
+      lf.I = Math.abs(lf.omega) > 0.1 ? 2.5 : 0;
+    }
 
     const V = this.powered ? this.bat.V : 0;
     let Ibat = this.powered ? 0.12 : 0;                // receiver, ESCs idle
@@ -185,6 +210,7 @@ export class Robot {
       const mot = W.motor; mot.I = 0;
       if (W.type === 'drum') W.dir = inv ? -1 : 1;          // the drum always kicks up
       const want = ctrl && inp.weapon && !W.broken && !mot.dead;
+      if (!want) W.onT = 0;
       W.on = want;
       if (want) {
         const tgt = W.dir * W.wFree * 1.2;
@@ -193,7 +219,9 @@ export class Robot {
         // the ESC holds back so the pack doesn't sag below ~5.8 V (otherwise the receiver would brown out)
         const bat = this.bat, Rint = bat.R * (1 + bat.dmg * 4);
         const room = Math.max(0, (bat.cells * cellOCV(bat.soc) - 5.8) / Rint - Ibat);
-        const lim = Math.min(mot.Ilim * lvc, room);
+        W.onT = (W.onT || 0) + dt;
+        const soft = clamp(0.35 + W.onT / 0.8, 0.35, 1);            // ESC soft start
+        const lim = Math.min(mot.Ilim * lvc * soft, room);
         I = clamp(I, -lim, lim);
         mot.I = I;
         Ibat += Math.max(0, u * I) + Math.abs(I) * 0.06;
@@ -212,6 +240,7 @@ export class Robot {
       B.applyTorque(tg);
     }
 
+    if (this.d.wedge) Ibat += this.lift.I;
     // battery
     const bat = this.bat;
     bat.I = this.powered ? Ibat : 0;
@@ -310,7 +339,7 @@ export class Robot {
       V: +b.V.toFixed(2), soc: +b.soc.toFixed(3), I: +b.I.toFixed(1), bT: Math.round(b.T), bs: b.state, bd: +b.dmg.toFixed(2),
       m: this.wheels.map((w) => [Math.round(w.motor.T), w.motor.dead ? 2 : w.motor.dmg > 0.4 ? 1 : 0, w.on ? 1 : 0, +w.motor.I.toFixed(2)]),
       w: W ? [Math.round(Math.abs(W.omega) * 60 / (2 * Math.PI)), Math.round(W.motor.T), W.broken || W.motor.dead ? 2 : W.dmg > 0.4 || W.motor.dmg > 0.4 ? 1 : 0, W.on ? 1 : 0, Math.round(0.5 * W.I * W.omega * W.omega)] : null,
-      rx: this.rx.dead ? 2 : this.rx.dmg > 0.35 ? 1 : 0,
+      rx: this.rx.dead ? 2 : this.rx.dmg > 0.35 ? 1 : 0, lf: this.d.wedge ? +(this.lift.ang / this.d.wedge.lift.max).toFixed(2) : null,
       a: Object.fromEntries(Object.entries(this.armor).map(([k, a]) => [k, a.on ? +(a.J / a.max).toFixed(2) : -1])),
       c: +this.count.t.toFixed(1), inv: this.inverted ? 1 : 0, out: this.out ? 1 : 0,
     };

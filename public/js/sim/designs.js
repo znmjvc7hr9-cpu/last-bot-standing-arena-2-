@@ -22,8 +22,9 @@ export const DESIGNS = {
       { id: 'R', hub: [-0.035, 0, 0.058] },
     ],
     wheelR: 0.03, wheelW: 0.018,
-    drive: { K: 0.0673, R: 3.7, eta: 0.7, Imax: 3, C: 6, G: 0.06 },          // N20-class gearmotor, ~1000 rpm at 7.4 V
-    weapon: { type: 'hspin', c: [0.06, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 1000, R: 0.12, Ilim: 30, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },
+    drive: { K: 0.159, R: 3.75, eta: 0.65, Imax: 3, C: 6, G: 0.06 },          // micro gearmotor ~360 rpm at 6 V: about 1.5 m/s
+    yawMax: 3.8,
+    weapon: { type: 'hspin', c: [0.06, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 800, R: 0.12, Ilim: 22, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },
     armor: { front: 32, back: 38, left: 40, right: 40, top: 28, bottom: 25 },
     parts: { battery: [-0.05, 0, 0], rx: [-0.01, 0, 0.022], wmotor: [0.06, 0, 0] },
     color: '#c9ced6',
@@ -42,26 +43,28 @@ export const DESIGNS = {
       { id: 'RF', hub: [0.03, 0, 0.056] }, { id: 'RR', hub: [-0.05, 0, 0.056] },
     ],
     wheelR: 0.03, wheelW: 0.016,
-    drive: { K: 0.0673, R: 3.7, eta: 0.7, Imax: 3, C: 6, G: 0.06 },
-    weapon: { type: 'drum', c: [0.078, 0, 0], axis: [0, 0, 1], r: 0.027, I: 3.3e-5, wFree: 2400, R: 0.07, Ilim: 30, eta: 0.88, teeth: 2, C: 12, G: 0.25, width: 0.072 },
+    drive: { K: 0.159, R: 3.75, eta: 0.65, Imax: 3, C: 6, G: 0.06 },
+    yawMax: 3.5,
+    weapon: { type: 'drum', c: [0.078, 0, 0], axis: [0, 0, 1], r: 0.027, I: 3.3e-5, wFree: 1900, R: 0.07, Ilim: 25, eta: 0.88, teeth: 2, C: 12, G: 0.25, width: 0.072 },
     armor: { front: 45, back: 38, left: 38, right: 38, top: 28, bottom: 25 },
     parts: { battery: [-0.055, 0, 0], rx: [-0.02, 0, 0.02], wmotor: [0.02, 0, 0] },
     color: '#c9ced6',
   },
   doorstop: {
-    key: 'doorstop', name: 'DOORSTOP', weaponName: 'HINGED WEDGE', blurb: 'No weapon, all muscle. Strong 4WD, thick armor and a low hinged wedge that drops to the floor either way up.',
+    key: 'doorstop', name: 'DOORSTOP', weaponName: 'FLIPPER', blurb: 'Strong 4WD pusher with thick armor. The low wedge drops to the floor either way up; press the weapon button and it fires up to throw robots over.',
     mass: 0.5, dims: [0.175, 0.044, 0.124],
     shapes: [
       { type: 'box', tag: 'chassis', c: [-0.015, 0, 0], h: [0.062, 0.021, 0.062], mu: 0.32, e: 0.12 },
       { type: 'box', tag: 'wedge', c: [0, 0, 0], h: [0.033, 0.0025, 0.062], mu: 0.22, e: 0.1 },
     ],
-    wedge: { hinge: [0.047, 0.0185], tip: [0.11, 0.0272] },
+    wedge: { hinge: [0.047, 0.0185], tip: [0.11, 0.0272], lift: { max: 1.15, speed: 34, torque: 9 } },   // flipper: brushless + linkage, fires in ~0.05 s
     wheels: [
       { id: 'LF', hub: [0.03, 0, -0.048] }, { id: 'LR', hub: [-0.045, 0, -0.048] },
       { id: 'RF', hub: [0.03, 0, 0.048] }, { id: 'RR', hub: [-0.045, 0, 0.048] },
     ],
     wheelR: 0.03, wheelW: 0.016,
-    drive: { K: 0.09, R: 3.2, eta: 0.7, Imax: 3, C: 7, G: 0.07 },           // slower, stronger gearmotors
+    drive: { K: 0.2, R: 3.2, eta: 0.65, Imax: 3, C: 7, G: 0.07 },            // slower, stronger gearmotors (~1.2 m/s)
+    yawMax: 3.2,
     weapon: null,
     armor: { front: 130, back: 70, left: 85, right: 85, top: 55, bottom: 40 },
     parts: { battery: [-0.045, 0, 0], rx: [-0.01, 0, 0.025] },

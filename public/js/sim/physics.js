@@ -179,6 +179,7 @@ export class World {
     for (const b of bodies) {
       if (!b.invMass) continue;
       for (const pt of b.pts) {
+        if (pt.s.noPlanes) continue;
         const p = b.toWorld(pt.p);
         for (const pl of this.planes) {
           const pen = pl.d - dot(pl.n, p);
@@ -192,6 +193,7 @@ export class World {
       if (!A.invMass) continue;                                   // points of static bodies never move into things
       if (A.kind === 'debris' && B.kind === 'debris') continue;
       if (B.kind === 'debris') continue;                          // robots ignore debris shapes; debris points still hit robots
+      if (A.ghost) continue;                                      // freshly torn-off parts fly clear first
       if (len(sub(A.pos, B.pos)) > A.radius + B.radius + 0.01) continue;
       for (const pt of A.pts) {
         const p = A.toWorld(pt.p);

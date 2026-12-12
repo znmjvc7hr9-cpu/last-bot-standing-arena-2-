@@ -201,6 +201,8 @@ function how() {
       <li><b>Weapon.</b> A brushless motor spins a bar or drum up to tens of thousands of rpm. The energy stored (in joules) is what hits the other robot. Every hit costs weapon speed; spinning up again costs battery and heat. Switch it off to save power.</li>
       <li><b>Hits.</b> Faster approach = deeper “bite” = bigger hit. Armor panels soak energy and can be torn off. What gets through breaks what is near the hit: wheels, motors, the battery, the receiver.</li>
       <li><b>Physics.</b> Grip, weight transfer, wedges getting under each other, robots flipping and driving upside down (controls invert by themselves), gyroscopic tilt from spinning weapons.</li>
+      <li><b>Steering gyro.</b> Like the heading gyro in an RC receiver: left/right asks for a turn <i>rate</i>, and the gyro holds it. It also fights the twist when a spinner spins up, so the robot stays drivable.</li>
+      <li><b>DOORSTOP’s flipper.</b> Each press of the weapon button fires the wedge up once. Get under the other robot first, then fire.</li>
       <li><b>Time.</b> 3 minutes. If both still move, the judges decide on damage and aggression.</li>
     </ul>
     <h3>CONTROLS</h3><p><b>W A S D</b> or <b>ARROWS</b> drive · <b>SPACE</b> / <b>ENTER</b> weapon on/off · <b>C</b> camera (TV / overhead / chase) · <b>ESC</b> pause · gamepads: left stick + A.</p></div>`);

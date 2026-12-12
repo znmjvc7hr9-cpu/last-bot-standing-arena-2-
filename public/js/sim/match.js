@@ -50,6 +50,7 @@ export class Match {
     for (const e of ev) this.contact(e);
     // keep debris count sane
     if (this.debrisList.length > 26) { const d = this.debrisList.shift(); this.world.remove(d.body); }
+    for (const d of this.debrisList) if (d.body.ghost && this.t > d.body.ghost) d.body.ghost = 0;
     if (this.tick % 12 === 0) this.rules(dt * 12);
   }
 
@@ -57,6 +58,8 @@ export class Match {
   cooled(key, t) { const last = this.cool.get(key) || -1; if (this.t - last < t) return false; this.cool.set(key, this.t); return true; }
   contact(e) {
     const A = e.a.owner, Bb = e.b, B = Bb && Bb.owner;
+    // DOORSTOP's servo lifter pushing whatever lies on the wedge (A's points are on B's wedge)
+    if (B && e.tagB === 'wedge' && B.lift && Math.abs(B.lift.omega) > 0.3) this.lifterPush(B, e);
     if (!A || e.a.kind !== 'robot') return;
     if (e.tagA === 'weapon' && A.weapon) {
       if (!Bb && e.tagB !== 'wall') return;                  // floor / roof scrapes are not hits
@@ -80,6 +83,20 @@ export class Match {
       const last = A.lastHitBy; if (last && this.t - last.t < 1.5) last.r.stats.dealt += E;
     }
     if (W) { /* noop: weapon contacts are only via its own shape */ }
+  }
+
+  lifterPush(L, e) {
+    const body = L.body, other = e.a, w = L.d.wedge;
+    const hinge = body.toWorld(v3(w.hinge[0], -w.hinge[1] * L.wedgeUp, 0));
+    const wv = mul(body.dirWorld(v3(0, 0, L.wedgeUp)), L.lift.omega);
+    const vs = add(body.pointVel(e.p), cross(wv, sub(e.p, hinge)));   // speed of the wedge surface at the contact
+    const n = e.n, want = dot(vs, n), have = dot(other.pointVel(e.p), n);
+    if (want - have <= 0) return;
+    const lever = Math.max(0.02, len(sub(e.p, hinge)));
+    const Jmax = (w.lift.torque / lever) * DT * 1.5;
+    const J = Math.min(other.mass * (want - have), Jmax);
+    other.applyImpulse(mul(n, J), e.p);
+    body.applyImpulse(mul(n, -J), e.p);
   }
 
   weaponHit(A, B, e) {
@@ -121,7 +138,10 @@ export class Match {
     else { shapes = [{ type: 'box', tag: 'debris', h: v3(0.05, 0.0012, 0.035), mu: 0.4, e: 0.25 }]; mass = 0.025; I = boxInertia(0.025, 0.1, 0.0024, 0.07); }
     const q = kind === 'wheel' ? B.q : qmul(B.q, face2q(id));
     const d = new Body({ kind: 'debris', mass, inertia: I, pos: { ...p }, q, shapes, linDamp: 0.2, angDamp: 0.8 });
-    d.v = add(B.v, v3((this.rand() - 0.5) * 2, 1 + this.rand() * 1.5, (this.rand() - 0.5) * 2));
+    const out = norm(v3(p.x - B.pos.x, 0, p.z - B.pos.z));
+    d.v = add(B.v, add(mul(out, 1.6 + this.rand() * 1.2), v3((this.rand() - 0.5) * 0.6, 1.2 + this.rand() * 1.2, (this.rand() - 0.5) * 0.6)));
+    d.pos = add(p, mul(out, 0.03)); d.pos.y = Math.max(d.pos.y, 0.05);
+    d.ghost = this.t + 0.7;
     d.w = v3((this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40);
     this.world.add(d);
     const rec = { id: d.id, kind, body: d, team: robot.idx, face: id };

@@ -27,7 +27,7 @@ export class Hud {
       <div class="tn"><span class="nm">${s.n}</span><span class="wn">${d.weaponName}${you ? ' · YOU' : ''}</span></div>
       <div class="row1"><div class="bat"><div class="v">8.40<small>V</small></div><div class="bar"><i></i></div><div class="bi"><span class="amp">0.0 A</span><span class="bt">22°C</span><span class="soc">100%</span></div></div>
       <div class="arm">${FACES.map((f) => `<i class="f-${f}" title="${f} armor"></i>`).join('')}</div></div>
-      <div class="row2"><div class="mots">${motors}</div>${d.weapon ? '<div class="wpn"><div class="rpm">0<small>RPM</small></div><div class="wsub"><span class="ej">0 J</span><span class="wt">22°C</span></div></div>' : '<div class="wpn none">WEDGE</div>'}<div class="rx">RX</div></div>`;
+      <div class="row2"><div class="mots">${motors}</div>${d.weapon ? '<div class="wpn"><div class="rpm">0<small>RPM</small></div><div class="wsub"><span class="ej">0 J</span><span class="wt">22°C</span></div></div>' : '<div class="wpn lifter"><div class="rpm">DOWN</div><div class="wsub"><span>FLIPPER</span></div></div>'}<div class="rx">RX</div></div>`;
     this.built[i] = s.k;
   }
   update(view, youIdx) {
@@ -55,6 +55,7 @@ export class Hud {
         T.querySelector('.ej').textContent = tm.w[4] + ' J';
         T.querySelector('.wt').textContent = tm.w[1] + '°C';
       }
+      if (tm.lf !== null && tm.lf !== undefined) { const W = T.querySelector('.wpn'); W.className = 'wpn lifter' + (tm.lf > 0.05 ? ' on' : ''); T.querySelector('.rpm').innerHTML = tm.lf > 0.05 ? 'FIRE!' : 'DOWN'; }
       T.querySelector('.rx').className = 'rx ' + (tm.rx === 2 ? 'dead' : tm.rx === 1 ? 'warm' : 'ok');
       for (const f of FACES) { const a = tm.a[f], e = T.querySelector('.f-' + f); if (e) { e.className = 'f-' + f + ' ' + (a < 0 ? 'gone' : a < 0.35 ? 'hot' : a < 0.7 ? 'warm' : 'ok'); } }
       T.classList.toggle('isout', !!tm.out);

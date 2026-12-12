@@ -76,6 +76,12 @@ export class Bot {
         turn = clamp(-toC * 2.5, -1, 1); thr = Math.min(thr, 0.35);
       }
     }
+    // DOORSTOP: one lift when the foe sits on the wedge
+    if (me.d.wedge) {
+      const ahead = dot(norm(sub(F.pos, B.pos)), fwdW) > 0.8;
+      if (ahead && dist < 0.2 && this.t > (this.liftT || 0)) { this.liftT = this.t + 0.9 + Math.random() * 0.5; this.btn = !this.btn; }
+      weapon = !!this.btn;
+    }
     this.out = { thr, turn, weapon };
     Object.assign(inp, this.out);
   }
