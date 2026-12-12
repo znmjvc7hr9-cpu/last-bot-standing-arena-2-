@@ -147,7 +147,20 @@ export class Match {
     let shapes, mass, I;
     if (kind === 'wheel') { shapes = [{ type: 'cyl', tag: 'debris', r: robot.d.wheelR, hh: robot.d.wheelW / 2, q: qaxis(v3(1, 0, 0), Math.PI / 2), mu: 0.8, e: 0.3 }]; mass = 0.02; I = v3(5e-6, 5e-6, 9e-6); }
     let start = p;
-    if (kind !== 'wheel') {
+    let size = null;
+    if (kind === 'bit') {
+      const bt = robot.bits.find((x) => x.id === id);
+      const h = bt.box ? v3(bt.box[0] / 2, bt.box[1] / 2, bt.box[2] / 2) : v3(bt.cyl[0], bt.cyl[1] / 2, bt.cyl[0]);
+      shapes = [{ type: 'box', tag: 'debris', h, mu: 0.5, e: 0.3 }]; mass = 0.006; I = boxInertia(mass, h.x * 2, h.y * 2, h.z * 2);
+      start = B.toWorld(bt.pos);
+    } else if (kind === 'chunk') {
+      // a shard of a shattered printed plate
+      const f = facePlate(robot.d, id), fr = () => 0.35 + this.rand() * 0.3;
+      size = [f.h[0] * 2 * (f.h[0] > 0.01 ? fr() : 1), f.h[1] * 2 * (f.h[1] > 0.01 ? fr() : 1), f.h[2] * 2 * (f.h[2] > 0.01 ? fr() : 1)];
+      shapes = [{ type: 'box', tag: 'debris', h: v3(size[0] / 2, size[1] / 2, size[2] / 2), mu: 0.4, e: 0.25 }];
+      mass = 0.008; I = boxInertia(mass, size[0], size[1], size[2]);
+      start = B.toWorld(v3(f.c[0] + (this.rand() - 0.5) * f.h[0], f.c[1] + (this.rand() - 0.5) * f.h[1], f.c[2] + (this.rand() - 0.5) * f.h[2]));
+    } else if (kind !== 'wheel') {
       // the very plate that came off: same size and place as on the robot (the renderer clones that mesh)
       const f = facePlate(robot.d, id);
       shapes = [{ type: 'box', tag: 'debris', h: v3(...f.h), mu: 0.4, e: 0.25 }];
@@ -162,7 +175,7 @@ export class Match {
     d.ghost = this.t + 0.7;
     d.w = v3((this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40);
     this.world.add(d);
-    const rec = { id: d.id, kind, body: d, team: robot.idx, face: id };
+    const rec = { id: d.id, kind, body: d, team: robot.idx, face: id, size };
     this.debrisList.push(rec);
     this.fx.push({ k: 'detach', r: robot.idx, kind, id });
   }
@@ -235,11 +248,11 @@ export class Match {
           k: r.key, n: r.label, p: [B.pos.x, B.pos.y, B.pos.z], q: [B.q.x, B.q.y, B.q.z, B.q.w],
           wa: r.wheels.map((w) => +w.angle.toFixed(3)), won: r.wheels.map((w) => (w.on ? 1 : 0)),
           wpa: r.weapon ? +r.weapon.angle.toFixed(3) : 0, wpw: r.weapon ? Math.round(r.weapon.omega) : 0,
-          wu: r.wedgeUp, wg: r.d.wedge ? +r.wedgeAng.toFixed(3) : 0, ar: Object.fromEntries(Object.entries(r.armor).map(([k, a]) => [k, a.on ? 1 : 0])),
+          bits: r.bits.map((b) => (b.on ? 1 : 0)), wu: r.wedgeUp, wg: r.d.wedge ? +r.wedgeAng.toFixed(3) : 0, ar: Object.fromEntries(Object.entries(r.armor).map(([k, a]) => [k, a.on ? 1 : 0])),
           sm: +r.smoke.toFixed(2), fi: r.fire, tm: r.telemetry(), cmd: [+r.cmd.L.toFixed(2), +r.cmd.R.toFixed(2)],
         };
       }),
-      d: this.debrisList.map((d) => ({ id: d.id, k: d.kind, tm: d.team, f: d.face, p: [d.body.pos.x, d.body.pos.y, d.body.pos.z], q: [d.body.q.x, d.body.q.y, d.body.q.z, d.body.q.w] })),
+      d: this.debrisList.map((d) => ({ id: d.id, k: d.kind, tm: d.team, f: d.face, s: d.size, p: [d.body.pos.x, d.body.pos.y, d.body.pos.z], q: [d.body.q.x, d.body.q.y, d.body.q.z, d.body.q.w] })),
       res: this.result,
     };
   }

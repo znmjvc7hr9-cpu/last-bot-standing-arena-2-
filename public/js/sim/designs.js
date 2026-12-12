@@ -78,6 +78,61 @@ export const DESIGNS = {
     color: '#c9ced6',
   },
 };
+for (const k in DESIGNS) DESIGNS[k].set = 1;
+
+// ---------------- SET 2: GARAGE BUILDS — 3D-printed (PLA / TPU), lighter armor, lots of bits that snap off.
+// Same proven layouts as set 1, built the cheap way. PLA is brittle: it cracks and shatters into chunks.
+// bits: small parts with no structural job (guards, pods, masts, fins, bumpers). J = energy they take before
+// they break off. They don't collide (too small to matter); once off they fly as debris.
+const clone = (o) => JSON.parse(JSON.stringify(o));
+function garage(base, o) { const d = clone(DESIGNS[base]); Object.assign(d, o); d.set = 2; d.style = 'printed'; return d; }
+DESIGNS.shredder = garage('fang', {
+  key: 'shredder', name: 'SHREDDER', weaponName: 'BAR SPINNER',
+  blurb: 'Printed bar spinner: same bite as FANG, but PLA plates crack and shatter and bits fly off with every hit.',
+  armor: { front: 22, back: 24, left: 26, right: 26, top: 18, bottom: 18 },
+  panels: { top: { mat: 'pla', t: 3 }, bottom: { mat: 'pla', t: 3 }, front: { mat: 'tpu', t: 4 }, back: { mat: 'pla', t: 3 }, left: { mat: 'tpu', t: 4 }, right: { mat: 'tpu', t: 4 } },
+  frame: { mat: 'pla', name: 'PRINTED FRAME', tough: 70, crackE: 14 },
+  bits: [
+    { id: 'guardL', name: 'LEFT WHEEL GUARD', box: [0.07, 0.006, 0.022], c: [-0.012, 0.036, -0.06], mat: 'tpu', J: 7 },
+    { id: 'guardR', name: 'RIGHT WHEEL GUARD', box: [0.07, 0.006, 0.022], c: [-0.012, 0.036, 0.06], mat: 'tpu', J: 7 },
+    { id: 'fin', name: 'TOP FIN', box: [0.05, 0.02, 0.004], c: [-0.03, 0.031, 0], mat: 'pla', J: 4 },
+    { id: 'pod', name: 'SWITCH POD', box: [0.035, 0.012, 0.028], c: [-0.035, 0.027, -0.022], mat: 'pla', J: 5 },
+    { id: 'mast', name: 'ANTENNA MAST', cyl: [0.0025, 0.05], c: [-0.045, 0.046, 0.03], mat: 'pla', J: 2 },
+    { id: 'bumper', name: 'REAR BUMPER', box: [0.008, 0.03, 0.1], c: [-0.062, 0, 0], mat: 'tpu', J: 9 },
+  ],
+});
+DESIGNS.rattle = garage('thumper', {
+  key: 'rattle', name: 'RATTLE', weaponName: 'DRUM',
+  blurb: 'Printed drum with fans, lights and wheel guards bolted on. Throws robots, then sheds parts like confetti.',
+  armor: { front: 28, back: 24, left: 24, right: 24, top: 18, bottom: 18 },
+  panels: { top: { mat: 'pla', t: 3 }, bottom: { mat: 'pla', t: 3 }, front: { mat: 'pla', t: 4 }, back: { mat: 'pla', t: 3 }, left: { mat: 'tpu', t: 3 }, right: { mat: 'tpu', t: 3 } },
+  frame: { mat: 'pla', name: 'PRINTED FRAME', tough: 65, crackE: 14 },
+  bits: [
+    { id: 'fan', name: 'COOLING FAN', cyl: [0.012, 0.006], c: [-0.045, 0.026, 0], mat: 'pla', J: 3 },
+    { id: 'led', name: 'LED BAR', box: [0.03, 0.005, 0.006], c: [-0.01, 0.025, 0.025], mat: 'pla', J: 2 },
+    { id: 'gFL', name: 'FRONT LEFT GUARD', box: [0.05, 0.006, 0.02], c: [0.03, 0.036, -0.056], mat: 'tpu', J: 6 },
+    { id: 'gFR', name: 'FRONT RIGHT GUARD', box: [0.05, 0.006, 0.02], c: [0.03, 0.036, 0.056], mat: 'tpu', J: 6 },
+    { id: 'gRL', name: 'REAR LEFT GUARD', box: [0.05, 0.006, 0.02], c: [-0.05, 0.036, -0.056], mat: 'tpu', J: 6 },
+    { id: 'gRR', name: 'REAR RIGHT GUARD', box: [0.05, 0.006, 0.02], c: [-0.05, 0.036, 0.056], mat: 'tpu', J: 6 },
+    { id: 'mast', name: 'ANTENNA MAST', cyl: [0.0025, 0.05], c: [-0.065, 0.046, -0.02], mat: 'pla', J: 2 },
+  ],
+});
+DESIGNS.scrapper = garage('doorstop', {
+  key: 'scrapper', name: 'SCRAPPER', weaponName: 'FLIPPER',
+  blurb: 'Printed flipper with skirts, horns and a roll bar. Flips hard, but its PLA shell breaks up under spinner hits.',
+  armor: { front: 60, back: 36, left: 40, right: 40, top: 26, bottom: 22 },
+  panels: { top: { mat: 'pla', t: 3 }, bottom: { mat: 'pla', t: 3 }, front: { mat: 'hardox', t: 2 }, back: { mat: 'pla', t: 3 }, left: { mat: 'pla', t: 4 }, right: { mat: 'pla', t: 4 } },
+  frame: { mat: 'pla', name: 'PRINTED FRAME', tough: 80, crackE: 16 },
+  bits: [
+    { id: 'skirtL', name: 'LEFT SKIRT', box: [0.1, 0.012, 0.004], c: [-0.015, -0.017, -0.066], mat: 'tpu', J: 7 },
+    { id: 'skirtR', name: 'RIGHT SKIRT', box: [0.1, 0.012, 0.004], c: [-0.015, -0.017, 0.066], mat: 'tpu', J: 7 },
+    { id: 'roll', name: 'ROLL BAR', box: [0.006, 0.02, 0.11], c: [-0.05, 0.031, 0], mat: 'pla', J: 7 },
+    { id: 'hornL', name: 'LEFT HORN', box: [0.026, 0.006, 0.006], c: [0.06, 0.004, -0.056], mat: 'pla', J: 4 },
+    { id: 'hornR', name: 'RIGHT HORN', box: [0.026, 0.006, 0.006], c: [0.06, 0.004, 0.056], mat: 'pla', J: 4 },
+    { id: 'bumper', name: 'REAR BUMPER', box: [0.008, 0.03, 0.12], c: [-0.08, 0, 0], mat: 'tpu', J: 9 },
+    { id: 'mast', name: 'ANTENNA MAST', cyl: [0.0025, 0.05], c: [-0.06, 0.046, 0.035], mat: 'pla', J: 2 },
+  ],
+});
 export const DESIGN_KEYS = Object.keys(DESIGNS);
 
 export const ARENA = { half: 1.2, wall: 0.6, roof: 0.8 };      // 2.4 x 2.4 m box, polycarbonate walls with a steel kick plate

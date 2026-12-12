@@ -47,6 +47,13 @@ function hazardTex() {
   hzT = canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w, h); g.fillStyle = '#d9b400'; for (let i = -h; i < w + h; i += 24) { g.beginPath(); g.moveTo(i, h); g.lineTo(i + h, 0); g.lineTo(i + h + 12, 0); g.lineTo(i + 12, h); g.fill(); } });
   return hzT;
 }
+let layerT = null;
+function layerTex() {      // 3D-print layer lines
+  if (layerT) return layerT;
+  layerT = canvasTex(64, 256, (g, w, h) => { g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = y % 8 ? '#c4c4c4' : '#e6e6e6'; g.fillRect(0, y, w, 2); } });
+  layerT.wrapS = layerT.wrapT = THREE.RepeatWrapping; layerT.repeat.set(2, 6);
+  return layerT;
+}
 export function mats(team, name) {
   const sc = scuff();
   return {
@@ -64,6 +71,8 @@ export function mats(team, name) {
     copper: new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 1, roughness: 0.35 }),
     yellow: new THREE.MeshStandardMaterial({ color: 0xc9a800, metalness: 0.2, roughness: 0.6 }),
     led: new THREE.MeshBasicMaterial({ color: 0x33ff88 }),
+    printed: new THREE.MeshStandardMaterial({ color: team ? 0x3d74e0 : 0xe0453a, map: layerTex(), metalness: 0, roughness: 0.78 }),
+    tpu: new THREE.MeshStandardMaterial({ color: 0x1b1c1f, map: layerTex(), metalness: 0, roughness: 0.9 }),
     hazard: new THREE.MeshStandardMaterial({ map: hazardTex(), metalness: 0.5, roughness: 0.5 }),
     blur: new THREE.MeshBasicMaterial({ color: 0x9aa0a8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
   };
@@ -102,7 +111,10 @@ export function makeWheel(d, M) {
 }
 
 export function buildRobot(key, team) {
-  const d = DESIGNS[key], M = mats(team, d.name), g = new THREE.Group(), parts = { wheels: [], armor: {}, M };
+  const d = DESIGNS[key], M = mats(team, d.name), g = new THREE.Group(), parts = { wheels: [], armor: {}, M, bitList: [] };
+  // printed robots: each plate in its own plastic
+  const pm = (face, dflt) => { if (d.style !== 'printed') return dflt; const m = d.panels[face].mat; return m === 'pla' ? M.printed : m === 'tpu' ? M.tpu : dflt; };
+  if (d.style === 'printed') { M.paintPlain.color.setHex(team ? 0x3d74e0 : 0xe0453a); M.paintPlain.map = layerTex(); M.paintPlain.roughness = 0.78; M.paintPlain.metalness = 0; }
   const core = d.shapes.find((s) => s.tag === 'chassis');
   const [cx] = core.c, [hx, hy, hz] = core.h, t = 0.003;
   // insides, seen when armor comes off. Bright, clearly "not a lid": yellow LiPo, green boards, red/black wires
@@ -134,24 +146,24 @@ export function buildRobot(key, team) {
   const sw = cyl(0.004, 0.003, M.black, 12); sw.position.set(-hx * 0.6, t / 2 + 0.001, hz * 0.6); top.add(sw);
   const led = cyl(0.0018, 0.002, M.led, 8); led.position.set(-hx * 0.6 + 0.009, t / 2 + 0.001, hz * 0.6); top.add(led); parts.led = led;
   parts.armor.top = top;
-  parts.armor.bottom = plate(hx * 2, t, hz * 2, M.ti, cx, -hy + t / 2, 0);
+  parts.armor.bottom = plate(hx * 2, t, hz * 2, pm('bottom', M.ti), cx, -hy + t / 2, 0);
   screws(parts.armor.bottom, M, plateScrews(hx * 2, hz * 2).map(([x, , z]) => [x, -t / 2, z]), -1);
-  parts.armor.back = plate(t * 1.6, hy * 2 - t * 2, hz * 2, M.alu, cx - hx + t * 0.8, 0, 0);
-  parts.armor.front = plate(t * 1.6, hy * 2 - t * 2, hz * 2, M.hazard, cx + hx - t * 0.8, 0, 0);   // yellow-black front plate: easy to see when it's gone
+  parts.armor.back = plate(t * 1.6, hy * 2 - t * 2, hz * 2, pm('back', M.alu), cx - hx + t * 0.8, 0, 0);
+  parts.armor.front = plate(t * 1.6, hy * 2 - t * 2, hz * 2, pm('front', M.hazard), cx + hx - t * 0.8, 0, 0);   // yellow-black front plate: easy to see when it's gone
   const rails = d.shapes.filter((s) => s.tag === 'rail');
   if (rails.length) {
     for (const [i, side] of [[0, 'left'], [1, 'right']]) {
       const r = rails[i], grp = new THREE.Group(); grp.position.set(r.c[0], 0, r.c[2]);
       const L = r.h[0] * 2, H = r.h[1] * 2, T = r.h[2] * 2 + 0.002;
-      grp.add(plate(L, H, T, M.ti, 0, 0, 0));
+      grp.add(plate(L, H, T, pm(side, M.ti), 0, 0, 0));
       // chamfered nose
       const nose = box(0.018, H * 0.9, T, M.ti, L / 2 + 0.006, 0, 0, 0.001); nose.rotation.y = (r.c[2] < 0 ? 1 : -1) * 0.5; grp.add(nose);
       screws(grp, M, [[-L / 3, H / 2, 0], [0, H / 2, 0], [L / 3, H / 2, 0]]);
       parts.armor[side] = grp;
     }
   } else {
-    parts.armor.left = plate(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, -hz + t * 0.8);
-    parts.armor.right = plate(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, hz - t * 0.8);
+    parts.armor.left = plate(hx * 2, hy * 2 - t * 2, t * 1.6, pm('left', M.ti), cx, 0, -hz + t * 0.8);
+    parts.armor.right = plate(hx * 2, hy * 2 - t * 2, t * 1.6, pm('right', M.ti), cx, 0, hz - t * 0.8);
     // wheel arches so the tyres show
     for (const s of [-1, 1]) for (const w of d.wheels) if (Math.sign(w.hub[2]) === s) { const a = box(d.wheelR * 2.2, 0.004, 0.012, M.black, w.hub[0] - cx, 0.0005, s * (hz - 0.004), 0.001); top.add(a); }   // part of the lid
   }
@@ -204,6 +216,16 @@ export function buildRobot(key, team) {
     for (const z of [-hz * 0.7, 0, hz * 0.7]) { const k = cyl(0.0045, 0.016, M.steel, 12); k.rotation.x = Math.PI / 2; k.position.z = z; wg.add(k); }
     screws(plate, M, [[L * 0.3, 0.002, -hz * 0.6], [L * 0.3, 0.002, hz * 0.6], [L * 0.3, 0.002, 0]]);
     g.add(wg); parts.wedge = wg; parts.wedgeDef = w;
+  }
+  // bolted-on bits (set 2): guards, pods, fins, masts, bumpers — each one can break off
+  parts.bits = {};
+  for (const bt of d.bits || []) {
+    const mt = bt.mat === 'tpu' ? M.tpu : M.printed;
+    let m;
+    if (bt.box) m = box(bt.box[0], bt.box[1], bt.box[2], mt, bt.c[0], bt.c[1], bt.c[2], Math.min(0.0015, Math.min(...bt.box) / 2.2));
+    else { m = new THREE.Group(); m.position.set(...bt.c); const c = cyl(bt.cyl[0], bt.cyl[1], mt, 12); m.add(c); if (bt.cyl[1] > 0.02) { const tip = new THREE.Mesh(new THREE.SphereGeometry(bt.cyl[0] * 1.8, 10, 8), M.led); tip.position.y = bt.cyl[1] / 2; m.add(tip); } }
+    if (bt.id === 'fan') { const blades = box(bt.cyl[0] * 1.7, 0.001, 0.004, M.black, 0, bt.cyl[1] / 2 + 0.0006, 0, 0); m.add(blades); }
+    g.add(m); parts.bits[bt.id] = m; parts.bitList.push(m);
   }
   g.traverse((o) => { if (o.isMesh && o.material !== M.blur && o.material !== M.led) { o.castShadow = true; o.receiveShadow = true; } });
   return { g, parts, d };

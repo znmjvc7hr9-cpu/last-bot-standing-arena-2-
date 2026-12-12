@@ -90,6 +90,7 @@ export class Robot {
     this.cmd = { L: 0, R: 0 };
     this.smoke = 0; this.fire = 0;
     this.deform = new Deform(this);
+    this.bits = (d.bits || []).map((b) => ({ ...b, on: true, hp: b.J, pos: V3(b.c) }));
   }
 
   // hinged wedge: falls to the floor whichever way up the robot is
@@ -344,9 +345,19 @@ export class Robot {
     if (arm.on) {
       soak = Math.min(E * 0.5, arm.J);
       arm.J -= soak * 0.8 + E * 0.1;
-      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); this.m.debris(this, 'plate', face, p); }
+      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (this.d.panels && this.d.panels[face] && this.d.panels[face].mat === 'pla') { for (let k = 0; k < 3; k++) this.m.debris(this, 'chunk', face, p); } else this.m.debris(this, 'plate', face, p); }
     }
     this.deform.frameHit(face, lp, E);
+    // small bolted-on bits near the hit snap off
+    for (const bt of this.bits) {
+      if (!bt.on) continue;
+      const dd = len(sub(lp, bt.pos)), reach = 0.035 + (bt.box ? Math.max(...bt.box) / 2 : bt.cyl[1] / 2);
+      if (dd > reach) continue;
+      bt.hp -= E * (1 - dd / reach) * (bt.mat === 'pla' ? 1.3 : 0.8);
+      if (bt.hp <= 0) { bt.on = false; this.m.log(this, bt.name + ' BROKE OFF', 'warn'); this.m.debris(this, 'bit', bt.id, B.toWorld(bt.pos)); }
+    }
+    // a hard landing or wall hit can shake loose bits anywhere
+    if (E > 10) for (const bt of this.bits) if (bt.on && bt.mat === 'pla' && this.m.rand() < (E - 10) * 0.008) { bt.on = false; this.m.log(this, bt.name + ' BROKE OFF', 'warn'); this.m.debris(this, 'bit', bt.id, B.toWorld(bt.pos)); }
     if (soak > 0) this.deform.hit(face, lp, soak);
     const pass = E - soak;
     // exposed wheels take hits directly

@@ -265,6 +265,7 @@ export class View3D {
       R.g.position.set(s.p[0], s.p[1], s.p[2]); R.g.quaternion.set(s.q[0], s.q[1], s.q[2], s.q[3]);
       R.parts.wheels.forEach((w, k) => { w.rotation.z = -(s.wa[k] || 0); w.visible = !!s.won[k]; });
       for (const f in R.parts.armor) R.parts.armor[f].visible = s.ar[f] !== 0;
+      if (s.bits) R.parts.bitList.forEach((b, k) => (b.visible = s.bits[k] !== 0));
       const P = R.parts;
       if (P.weapon) {
         const sp = Math.abs(s.wpw), blurK = Math.min(1, Math.max(0, (sp - 60) / 500));
@@ -285,6 +286,8 @@ export class View3D {
       if (!m) {
         const R = this.robots[d.tm], M = R ? R.parts.M : mats(0);
         if (d.k === 'wheel') m = makeWheel(R ? R.d : DESIGNS.fang, M);
+        else if (d.k === 'bit' && R && R.parts.bits[d.f]) { m = new THREE.Group(); const c = R.parts.bits[d.f].clone(true); c.visible = true; c.position.set(0, 0, 0); m.add(c); }
+        else if (d.k === 'chunk' && d.s) { const src = R && R.parts.armor[d.f]; const mt = src ? (src.isMesh ? src.material : src.children[0].material) : M.ti; m = box(d.s[0], d.s[1], d.s[2], mt, 0, 0, 0, 0); }
         else if (R && R.parts.armor[d.f]) {
           // a copy of the exact plate that just vanished from the robot, centred on the debris body
           const src = R.parts.armor[d.f]; m = new THREE.Group();

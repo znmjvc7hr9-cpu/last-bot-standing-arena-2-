@@ -165,6 +165,10 @@ function stats(k) {
   const arm = Object.values(d.armor).reduce((a, b) => a + b, 0);
   return [['TOP SPEED', speed / 4, speed.toFixed(1) + ' m/s'], ['PUSH', push / 5, push.toFixed(1) + ' N'], ['WEAPON', E / 110, d.weapon ? Math.round(E) + ' J' : '—'], ['ARMOR', arm / 600, Math.round(arm) + ' J'], ['DRIVE', d.wheels.length / 4, d.wheels.length + 'WD']];
 }
+function cardSets(sel) {
+  const sets = [[1, 'SET 1 · FACTORY BUILDS · METAL'], [2, 'SET 2 · GARAGE BUILDS · 3D-PRINTED, BITS FLY OFF']];
+  return sets.map(([n, t]) => `<div class="setlbl">${t}</div><div class="cards">${DESIGN_KEYS.filter((k) => (DESIGNS[k].set || 1) === n).map((k) => card(k, sel(k))).join('')}</div>`).join('');
+}
 function card(k, sel) {
   const d = DESIGNS[k];
   return `<button class="card ${sel || ''}" data-k="${k}"><div class="who"></div><div class="wn">${d.weaponName}</div><div class="nm">${d.name}</div><p>${d.blurb}</p>${stats(k).map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.min(1, f) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</button>`;
@@ -177,7 +181,7 @@ function slowmoRow() {
 function pickBot() {
   let me = store.get('robot', 'fang'), foe = store.get('foe', 'thumper'), lvl = store.get('level2', 'easy');
   const el = screen(`<div class="panel"><div class="spread"><h2>FIGHT A <span>BOT</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
-    <h3>YOUR ROBOT</h3><div class="cards" data-me>${DESIGN_KEYS.map((k) => card(k, k === me ? 'on' : '')).join('')}</div>
+    <h3>YOUR ROBOT</h3><div data-me>${cardSets((k) => (k === me ? 'on' : ''))}</div>
     <h3>BOT ROBOT</h3><div class="row" data-foe>${DESIGN_KEYS.map((k) => `<button class="chip ${k === foe ? 'on' : ''}" data-k="${k}">${DESIGNS[k].name}</button>`).join('')}<button class="chip" data-k="random">RANDOM</button></div>
     <h3>BOT LEVEL</h3><div class="row" data-lvl>${[['dummy', 'TARGET · DOESN’T FIGHT BACK'], ['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']].map(([k, t]) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>
     ${slowmoRow()}
@@ -197,8 +201,8 @@ function pickDuo() {
   let a = store.get('robot', 'fang'), b = store.get('robot2', 'thumper');
   const el = screen(`<div class="panel"><div class="spread"><h2>2 PLAYERS · <span>ONE KEYBOARD</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
     <p>RED drives with <b>W A S D</b> and switches the weapon with <b>SPACE</b>. BLUE drives with the <b>ARROWS</b> and uses <b>ENTER</b>. Two gamepads work too.</p>
-    <h3 style="color:var(--red)">RED · PLAYER 1</h3><div class="cards" data-a>${DESIGN_KEYS.map((k) => card(k, k === a ? 'on' : '')).join('')}</div>
-    <h3 style="color:var(--blue)">BLUE · PLAYER 2</h3><div class="cards" data-b>${DESIGN_KEYS.map((k) => card(k, k === b ? 'on p2' : '')).join('')}</div>
+    <h3 style="color:var(--red)">RED · PLAYER 1</h3><div data-a>${cardSets((k) => (k === a ? 'on' : ''))}</div>
+    <h3 style="color:var(--blue)">BLUE · PLAYER 2</h3><div data-b>${cardSets((k) => (k === b ? 'on p2' : ''))}</div>
     ${slowmoRow()}
     <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
   el.querySelectorAll('[data-sm] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-sm] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); store.set('slowmo', b.dataset.k); }));
@@ -229,7 +233,7 @@ function how() {
 function online() {
   let me = store.get('robot', 'fang');
   const el = screen(`<div class="panel"><div class="spread"><h2>ONLINE · <span>WITH A FRIEND</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
-    <h3>YOUR ROBOT</h3><div class="cards" data-me>${DESIGN_KEYS.map((k) => card(k, k === me ? 'on' : '')).join('')}</div>
+    <h3>YOUR ROBOT</h3><div data-me>${cardSets((k) => (k === me ? 'on' : ''))}</div>
     <h3>YOUR NAME</h3><input class="txt" data-name maxlength="12" value="${store.get('name', '')}" placeholder="PLAYER">
     <div class="row" style="margin-top:18px;gap:14px"><button class="btn y big" data-create>CREATE ROOM</button><span class="tag">OR</span><input class="txt" data-code maxlength="5" placeholder="CODE"><button class="btn blue big" data-join>JOIN</button></div>
     <p style="margin-top:12px">One of you creates a room and tells the other the 5-letter code. The room creator’s computer runs the physics.</p></div>`);

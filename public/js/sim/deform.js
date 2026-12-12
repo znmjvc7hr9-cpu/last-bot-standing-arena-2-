@@ -14,6 +14,8 @@ export const MATS = {
   al: { name: 'ALUMINIUM', Y: 0.3, plastic: 1, brittle: 0.25 },
   ti: { name: 'TITANIUM', Y: 0.95, plastic: 0.85, brittle: 0.05 },
   hardox: { name: 'HARDOX', Y: 1.45, plastic: 1, brittle: 0.45 },
+  pla: { name: 'PLA (PRINTED)', Y: 0.06, plastic: 0.18, brittle: 0.85 },
+  tpu: { name: 'TPU (PRINTED)', Y: 0.02, plastic: 0.08, brittle: 0 },
 };
 const KD = 750;                    // dent depth [m] = E * plastic / (Y * t_mm^2 * KD)
 const MAX_DENT = 0.018;

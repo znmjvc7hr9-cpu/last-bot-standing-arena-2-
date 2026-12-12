@@ -161,3 +161,4 @@ input.txt:focus{border-color:var(--y)}
 .lg{font-size:13px}
 .lg .m.warn{color:#ffd400}.lg .m.bad{color:var(--red)}.lg .m.hit{color:var(--text)}
 .lg.warn{border-left-color:#ffd400}
+.setlbl{font-size:10px;letter-spacing:2px;color:var(--y);font-weight:700;margin:10px 0 6px}
