@@ -167,7 +167,7 @@ export class Match {
       const moved = len(sub(B.pos, c.anchor)) > 0.05 || Math.abs(angWrap(yawOf(B.q) - c.yaw)) > 0.5;
       const driving = r.controllable && r.grounded && this.t - r.lastInputT < 0.6 && r.wheels.some((w) => w.on && !w.motor.dead && w.contact);
       const o0 = this.robots[1 - r.idx], close = len(sub(o0.body.pos, B.pos)) < 0.24;
-      if (driving && close && Math.abs(r.up.y) > 0.5) { c.t = Math.max(0, c.t - dt); c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }   // a shoving match is not "unable to move"
+      if (close && r.controllable && this.t - r.lastInputT < 0.6) { c.t = Math.max(0, c.t - dt); c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }   // tangled up with the other robot (shoving, or beached on it): no count, the referee separates them
       else if (moved && driving) { c.t = 0; c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }
       else if (moved && !driving) { c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); c.t += dt; }
       else c.t += dt;

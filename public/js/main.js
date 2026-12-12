@@ -162,20 +162,20 @@ function card(k, sel) {
 }
 
 function pickBot() {
-  let me = store.get('robot', 'fang'), foe = store.get('foe', 'thumper'), lvl = store.get('level', 'normal');
+  let me = store.get('robot', 'fang'), foe = store.get('foe', 'thumper'), lvl = store.get('level2', 'easy');
   const el = screen(`<div class="panel"><div class="spread"><h2>FIGHT A <span>BOT</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
     <h3>YOUR ROBOT</h3><div class="cards" data-me>${DESIGN_KEYS.map((k) => card(k, k === me ? 'on' : '')).join('')}</div>
     <h3>BOT ROBOT</h3><div class="row" data-foe>${DESIGN_KEYS.map((k) => `<button class="chip ${k === foe ? 'on' : ''}" data-k="${k}">${DESIGNS[k].name}</button>`).join('')}<button class="chip" data-k="random">RANDOM</button></div>
-    <h3>BOT LEVEL</h3><div class="row" data-lvl>${['easy', 'normal', 'hard'].map((k) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${k}</button>`).join('')}</div>
+    <h3>BOT LEVEL</h3><div class="row" data-lvl>${[['dummy', 'TARGET · DOESN’T FIGHT BACK'], ['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']].map(([k, t]) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>
     <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
   const group = (sel, set) => el.querySelectorAll(sel + ' [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); set(b.dataset.k); }));
   group('[data-me]', (k) => (me = k)); group('[data-foe]', (k) => (foe = k)); group('[data-lvl]', (k) => (lvl = k));
   el.querySelector('[data-back]').onclick = home;
   el.querySelector('[data-go]').onclick = () => {
-    store.set('robot', me); store.set('foe', foe); store.set('level', lvl);
+    store.set('robot', me); store.set('foe', foe); store.set('level2', lvl);
     const f = foe === 'random' ? DESIGN_KEYS[Math.floor(Math.random() * 3)] : foe;
     G.mode = 'bot'; closeUi();
-    startMatch({ robots: [me, f], names: ['YOU', 'BOT · ' + DESIGNS[f].name], ctrl: ['solo', 'bot'], level: lvl, you: [0] });
+    startMatch({ robots: [me, f], names: ['YOU', (lvl === 'dummy' ? 'TARGET · ' : 'BOT · ') + DESIGNS[f].name], ctrl: ['solo', 'bot'], level: lvl, you: [0] });
   };
 }
 

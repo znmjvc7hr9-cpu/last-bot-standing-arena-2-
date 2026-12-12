@@ -218,6 +218,12 @@ export class Robot {
     }
     this.grounded = anyContact;
 
+    // rounded side rails (like most real invertible robots): a robot can't rest on its side, it rolls flat
+    if (Math.abs(up.y) < 0.6 && len(B.w) < 3 && Math.hypot(B.v.x, B.v.z) < 0.4) {
+      const tgt = v3(0, up.y >= 0 ? 1 : -1, 0);
+      const ax = cross(up, tgt), k = 0.16 * (1 - Math.abs(up.y) / 0.6) + 0.05;
+      B.applyTorque(mul(norm(len(ax) > 1e-4 ? ax : B.dirWorld(v3(1, 0, 0))), k));
+    }
     // weapon
     const W = this.weapon;
     if (W) {

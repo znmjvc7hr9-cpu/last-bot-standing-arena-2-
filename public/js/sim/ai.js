@@ -2,7 +2,15 @@
 // and drives with the same stick and weapon switch as a player. Levels: easy / normal / hard.
 import { sub, add, mul, norm, len, dot, clamp, angWrap, v3 } from './math.js';
 
-const LV = { easy: { gain: 1.6, lead: 0.05, react: 0.22, wobble: 0.35, care: 0 }, normal: { gain: 2.4, lead: 0.12, react: 0.12, wobble: 0.15, care: 1 }, hard: { gain: 3.2, lead: 0.18, react: 0.05, wobble: 0.04, care: 2 } };
+// thrMax: how hard it drives; idle: [every s, for s] pauses where it just sits and looks around;
+// wpn: share of the time its weapon is on; flip: chance DOORSTOP fires when it could.
+const LV = {
+  dummy: { gain: 1.0, lead: 0, react: 0.5, wobble: 0.8, care: 0, thrMax: 0.3, idle: [3, 2.5], wpn: 0, flip: 0, wander: true },
+  easy: { gain: 1.0, lead: 0, react: 0.45, wobble: 1.0, care: 0, thrMax: 0.35, idle: [3, 2.5], wpn: 0.25, flip: 0.15 },
+  normal: { gain: 1.7, lead: 0.05, react: 0.25, wobble: 0.4, care: 1, thrMax: 0.6, idle: [6, 1.5], wpn: 0.6, flip: 0.45 },
+  hard: { gain: 3.2, lead: 0.18, react: 0.05, wobble: 0.04, care: 2, thrMax: 1, idle: null, wpn: 1, flip: 1 },
+};
+export const BOT_LEVELS = Object.keys(LV);
 const heading = (d) => Math.atan2(-d.z, d.x);
 
 export class Bot {
@@ -29,7 +37,9 @@ export class Bot {
     const dist = len(sub(F.pos, B.pos));
     // weapon switch: keep it spinning, let it cool when it is cooking
     let weapon = false;
-    if (W && !W.broken) {
+    // weaker bots forget to switch the weapon on, sometimes for a while
+    if (this.t > (this.wpnT || 0)) { this.wpnT = this.t + 2 + Math.random() * 3; this.wpnOk = Math.random() < L.wpn; }
+    if (W && !W.broken && this.wpnOk) {
       weapon = true;
       if (L.care && dist > 0.9 && me.bat.soc < 0.85) weapon = false;          // save the battery, spin up on the way in
       if (tm.w[1] > 125 && L.care) weapon = dist < 0.25;
@@ -56,6 +66,14 @@ export class Bot {
 
     const to = sub(tgt, B.pos), err = angWrap(heading(to) - myH) + (Math.random() - 0.5) * L.wobble;
     let thr, turn;
+    // pauses: easy bots stop and dither now and then
+    if (L.idle && this.t > (this.idleNext || (this.idleNext = this.t + L.idle[0] * (0.5 + Math.random())))) {
+      this.idleUntil = this.t + L.idle[1] * (0.6 + Math.random() * 0.8); this.idleNext = this.idleUntil + L.idle[0] * (0.5 + Math.random());
+    }
+    if (L.wander && this.mode === 'hunt') {                   // the dummy just cruises around the arena
+      if (!this.wp || len(sub(this.wp, B.pos)) < 0.2 || this.t > (this.wpT || 0)) { this.wp = v3((Math.random() - 0.5) * 1.6, 0, (Math.random() - 0.5) * 1.6); this.wpT = this.t + 5; }
+      tgt = this.wp;
+    }
     if (this.mode === 'back') {
       thr = -0.9; turn = 0.6 * this.flank;
       const behind = add(B.pos, mul(fwdW, -0.2));     // never reverse into a wall
@@ -79,9 +97,12 @@ export class Bot {
     // DOORSTOP: one lift when the foe sits on the wedge
     if (me.d.wedge) {
       const ahead = dot(norm(sub(F.pos, B.pos)), fwdW) > 0.8;
-      if (ahead && dist < 0.2 && this.t > (this.liftT || 0)) { this.liftT = this.t + 0.9 + Math.random() * 0.5; this.btn = !this.btn; }
+      if (ahead && dist < 0.2 && this.t > (this.liftT || 0)) { this.liftT = this.t + 0.9 + Math.random() * 0.5; if (Math.random() < L.flip) this.btn = !this.btn; }
       weapon = !!this.btn;
     }
+    if (this.mode !== 'back' && this.mode !== 'center') thr *= L.thrMax;
+    else thr *= Math.max(0.6, L.thrMax);
+    if (this.idleUntil && this.t < this.idleUntil && me.count.t < 4) { thr = 0; turn = Math.sin(this.t * 2) * 0.3; }
     this.out = { thr, turn, weapon };
     Object.assign(inp, this.out);
   }
