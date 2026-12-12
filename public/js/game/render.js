@@ -283,7 +283,11 @@ export class View3D {
       if (!m) {
         const R = this.robots[d.tm], M = R ? R.parts.M : mats(0);
         if (d.k === 'wheel') m = makeWheel(R ? R.d : DESIGNS.fang, M);
-        else { m = box(0.1, 0.003, 0.07, d.f === 'top' ? M.paintPlain : M.ti, 0, 0, 0, 0.001); }
+        else if (R && R.parts.armor[d.f]) {
+          // a copy of the exact plate that just vanished from the robot, centred on the debris body
+          const src = R.parts.armor[d.f]; m = new THREE.Group();
+          const c = src.clone(true); c.visible = true; c.position.set(0, 0, 0); m.add(c);
+        } else { m = box(0.1, 0.003, 0.07, M.ti, 0, 0, 0, 0.001); }
         m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
         this.scene.add(m); this.debris.set(d.id, m);
       }

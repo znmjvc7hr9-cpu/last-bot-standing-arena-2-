@@ -41,6 +41,12 @@ function scuff() {
   return scuffCache.t;
 }
 
+let hzT = null;
+function hazardTex() {
+  if (hzT) return hzT;
+  hzT = canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w, h); g.fillStyle = '#d9b400'; for (let i = -h; i < w + h; i += 24) { g.beginPath(); g.moveTo(i, h); g.lineTo(i + h, 0); g.lineTo(i + h + 12, 0); g.lineTo(i + 12, h); g.fill(); } });
+  return hzT;
+}
 export function mats(team, name) {
   const sc = scuff();
   return {
@@ -58,6 +64,7 @@ export function mats(team, name) {
     copper: new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 1, roughness: 0.35 }),
     yellow: new THREE.MeshStandardMaterial({ color: 0xc9a800, metalness: 0.2, roughness: 0.6 }),
     led: new THREE.MeshBasicMaterial({ color: 0x33ff88 }),
+    hazard: new THREE.MeshStandardMaterial({ map: hazardTex(), metalness: 0.5, roughness: 0.5 }),
     blur: new THREE.MeshBasicMaterial({ color: 0x9aa0a8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
   };
 }
@@ -124,7 +131,7 @@ export function buildRobot(key, team) {
   parts.armor.bottom = box(hx * 2, t, hz * 2, M.ti, cx, -hy + t / 2, 0, 0.0015);
   screws(parts.armor.bottom, M, plateScrews(hx * 2, hz * 2).map(([x, , z]) => [x, -t / 2, z]), -1);
   parts.armor.back = box(t * 1.6, hy * 2 - t * 2, hz * 2, M.alu, cx - hx + t * 0.8, 0, 0, 0.001);
-  parts.armor.front = box(t * 1.6, hy * 2 - t * 2, hz * 2, d.weapon ? M.dark : M.hardox, cx + hx - t * 0.8, 0, 0, 0.001);
+  parts.armor.front = box(t * 1.6, hy * 2 - t * 2, hz * 2, M.hazard, cx + hx - t * 0.8, 0, 0, 0.001);   // yellow-black front plate: easy to see when it's gone
   const rails = d.shapes.filter((s) => s.tag === 'rail');
   if (rails.length) {
     for (const [i, side] of [[0, 'left'], [1, 'right']]) {

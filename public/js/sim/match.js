@@ -137,12 +137,19 @@ export class Match {
     const B = robot.body;
     let shapes, mass, I;
     if (kind === 'wheel') { shapes = [{ type: 'cyl', tag: 'debris', r: robot.d.wheelR, hh: robot.d.wheelW / 2, q: qaxis(v3(1, 0, 0), Math.PI / 2), mu: 0.8, e: 0.3 }]; mass = 0.02; I = v3(5e-6, 5e-6, 9e-6); }
-    else { shapes = [{ type: 'box', tag: 'debris', h: v3(0.05, 0.0012, 0.035), mu: 0.4, e: 0.25 }]; mass = 0.025; I = boxInertia(0.025, 0.1, 0.0024, 0.07); }
-    const q = kind === 'wheel' ? B.q : qmul(B.q, face2q(id));
-    const d = new Body({ kind: 'debris', mass, inertia: I, pos: { ...p }, q, shapes, linDamp: 0.2, angDamp: 0.8 });
-    const out = norm(v3(p.x - B.pos.x, 0, p.z - B.pos.z));
+    let start = p;
+    if (kind !== 'wheel') {
+      // the very plate that came off: same size and place as on the robot (the renderer clones that mesh)
+      const f = facePlate(robot.d, id);
+      shapes = [{ type: 'box', tag: 'debris', h: v3(...f.h), mu: 0.4, e: 0.25 }];
+      mass = 0.025; I = boxInertia(mass, f.h[0] * 2, f.h[1] * 2, f.h[2] * 2);
+      start = B.toWorld(v3(...f.c));
+    }
+    const q = B.q;
+    const d = new Body({ kind: 'debris', mass, inertia: I, pos: { ...start }, q, shapes, linDamp: 0.2, angDamp: 0.8 });
+    const out = norm(v3(p.x - B.pos.x + 1e-4, 0, p.z - B.pos.z));
     d.v = add(B.v, add(mul(out, 1.6 + this.rand() * 1.2), v3((this.rand() - 0.5) * 0.6, 1.2 + this.rand() * 1.2, (this.rand() - 0.5) * 0.6)));
-    d.pos = add(p, mul(out, 0.03)); d.pos.y = Math.max(d.pos.y, 0.05);
+    d.pos = add(start, mul(out, 0.02)); d.pos.y = Math.max(d.pos.y, 0.04);
     d.ghost = this.t + 0.7;
     d.w = v3((this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40, (this.rand() - 0.5) * 40);
     this.world.add(d);
@@ -230,6 +237,22 @@ export class Match {
   takeFx() { const f = this.fx; this.fx = []; return f; }
 }
 
+// where each armor face sits on a robot (body-local centre and half sizes). Matches models.js.
+export function facePlate(d, face) {
+  const core = d.shapes.find((s) => s.tag === 'chassis'), [cx] = core.c, [hx, hy, hz] = core.h;
+  const rails = d.shapes.filter((s) => s.tag === 'rail');
+  switch (face) {
+    case 'top': return { c: [cx, hy - 0.0015, 0], h: [hx, 0.0015, hz] };
+    case 'bottom': return { c: [cx, -hy + 0.0015, 0], h: [hx, 0.0015, hz] };
+    case 'front': return { c: [cx + hx - 0.0024, 0, 0], h: [0.0024, hy - 0.003, hz] };
+    case 'back': return { c: [cx - hx + 0.0024, 0, 0], h: [0.0024, hy - 0.003, hz] };
+    default: {
+      const s = face === 'left' ? -1 : 1;
+      if (rails.length) { const r = rails[s < 0 ? 0 : 1]; return { c: r.c.slice(), h: [r.h[0], r.h[1], r.h[2] + 0.001] }; }
+      return { c: [cx, 0, s * (hz - 0.0024)], h: [hx, hy - 0.003, 0.0024] };
+    }
+  }
+}
 function face2q(face) {
   switch (face) {
     case 'front': case 'back': return qaxis(v3(0, 0, 1), Math.PI / 2);

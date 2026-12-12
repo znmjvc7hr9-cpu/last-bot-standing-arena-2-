@@ -26,7 +26,7 @@ export class Hud {
     this.tele[i].innerHTML = `
       <div class="tn"><span class="nm">${s.n}</span><span class="wn">${d.weaponName}${you ? ' · YOU' : ''}</span></div>
       <div class="row1"><div class="bat"><div class="v">8.40<small>V</small></div><div class="bar"><i></i></div><div class="bi"><span class="amp">0.0 A</span><span class="bt">22°C</span><span class="soc">100%</span></div></div>
-      <div class="arm">${FACES.map((f) => `<i class="f-${f}" title="${f} armor"></i>`).join('')}</div></div>
+      <div class="armw"><div class="arm">${FACES.map((f) => `<i class="f-${f}" title="${f} armor"></i>`).join('')}</div><small>FRONT·LEFT·TOP<br>RIGHT·BACK·BTM</small></div></div>
       <div class="row2"><div class="mots">${motors}</div>${d.weapon ? '<div class="wpn"><div class="rpm">0<small>RPM</small></div><div class="wsub"><span class="ej">0 J</span><span class="wt">22°C</span></div></div>' : '<div class="wpn lifter"><div class="rpm">DOWN</div><div class="wsub"><span>FLIPPER</span></div></div>'}<div class="rx">RX</div></div>`;
     this.built[i] = s.k;
   }

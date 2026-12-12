@@ -312,7 +312,7 @@ export class Robot {
     if (arm.on) {
       soak = Math.min(E * 0.5, arm.J);
       arm.J -= soak * 0.8 + E * 0.1;
-      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, face.toUpperCase() + ' ARMOR TORN OFF', 'bad'); this.m.debris(this, 'plate', face, p); }
+      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); this.m.debris(this, 'plate', face, p); }
     }
     const pass = E - soak;
     // exposed wheels take hits directly
