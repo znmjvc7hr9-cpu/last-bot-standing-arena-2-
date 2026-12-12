@@ -11,22 +11,23 @@ export const DESIGNS = {
   fang: {
     key: 'fang', name: 'FANG', weaponName: 'BAR SPINNER', blurb: 'Horizontal bar spinner. Huge hits to the side of anything that comes close. Spins up in about a second.',
     mass: 0.5, dims: [0.17, 0.044, 0.15],
+    // 2WD balanced over the axle (centre of mass just ahead of the wheels), low-friction UHMW skids front and back
     shapes: [
-      { type: 'box', tag: 'chassis', c: [-0.012, 0, 0], h: [0.066, 0.021, 0.046], mu: 0.32, e: 0.15 },
-      { type: 'box', tag: 'rail', c: [-0.022, 0, -0.071], h: [0.05, 0.015, 0.004], mu: 0.32, e: 0.2 },
-      { type: 'box', tag: 'rail', c: [-0.022, 0, 0.071], h: [0.05, 0.015, 0.004], mu: 0.32, e: 0.2 },
-      { type: 'cyl', tag: 'weapon', c: [0.06, 0, 0], axis: 'y', r: 0.085, hh: 0.004, mu: 0.3, e: 0.2 },
+      { type: 'box', tag: 'chassis', c: [0.01, 0, 0], h: [0.066, 0.021, 0.046], mu: 0.18, e: 0.15 },
+      { type: 'box', tag: 'rail', c: [0.0, 0, -0.071], h: [0.05, 0.015, 0.004], mu: 0.2, e: 0.2 },
+      { type: 'box', tag: 'rail', c: [0.0, 0, 0.071], h: [0.05, 0.015, 0.004], mu: 0.2, e: 0.2 },
+      { type: 'cyl', tag: 'weapon', c: [0.085, 0, 0], axis: 'y', r: 0.085, hh: 0.004, mu: 0.3, e: 0.2 },
     ],
     wheels: [
-      { id: 'L', hub: [-0.035, 0, -0.058] },
-      { id: 'R', hub: [-0.035, 0, 0.058] },
+      { id: 'L', hub: [-0.012, 0, -0.058] },
+      { id: 'R', hub: [-0.012, 0, 0.058] },
     ],
     wheelR: 0.03, wheelW: 0.018,
-    drive: { K: 0.159, R: 3.75, eta: 0.65, Imax: 3, C: 6, G: 0.06 },          // micro gearmotor ~360 rpm at 6 V: about 1.5 m/s
+    drive: { K: 0.159, R: 2.9, eta: 0.68, Imax: 4, C: 8, G: 0.07 },          // high-power micro gearmotors ~360 rpm at 6 V: about 1.5 m/s
     yawMax: 3.8,
-    weapon: { type: 'hspin', c: [0.06, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 800, R: 0.12, Ilim: 22, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },
+    weapon: { type: 'hspin', c: [0.085, 0, 0], axis: [0, 1, 0], r: 0.085, I: 1.8e-4, wFree: 800, R: 0.12, Ilim: 14, eta: 0.88, teeth: 2, C: 12, G: 0.25, len: 0.17 },   // 14 A ESC: gentle spin-up
     armor: { front: 32, back: 38, left: 40, right: 40, top: 28, bottom: 25 },
-    parts: { battery: [-0.05, 0, 0], rx: [-0.01, 0, 0.022], wmotor: [0.06, 0, 0] },
+    parts: { battery: [-0.035, 0, 0], rx: [0.015, 0, 0.022], wmotor: [0.085, 0, 0] },
     color: '#c9ced6',
   },
   thumper: {

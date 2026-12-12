@@ -1,7 +1,7 @@
 // One robot: physical body + drive (wheels, gearmotors) + weapon + battery + electronics + armor.
 // No hit points. A robot stops when its parts stop: motors burn out, battery sags or catches fire,
 // wheels get torn off, the receiver dies. Then the 10-second count (match.js) does the rest.
-import { v3, add, sub, mul, dot, cross, len, norm, clamp, qaxis, qrot } from './math.js';
+import { v3, add, sub, mul, dot, cross, len, norm, clamp, qaxis, qrot, angWrap } from './math.js';
 import { Body, boxInertia } from './physics.js';
 import { DESIGNS, BATTERY_2S_650 } from './designs.js';
 
@@ -87,7 +87,8 @@ export class Robot {
     this.wedgeUp = up;
     const s = this.shapeByTag('wedge')[0], w = this.d.wedge;
     const hx = w.hinge[0], hy = -w.hinge[1] * up, L = Math.hypot(w.tip[0] - hx, w.tip[1] - w.hinge[1]);
-    const a = Math.atan2(-w.tip[1] * up - hy, w.tip[0] - hx) + up * (this.lift ? this.lift.ang : 0);
+    const a = Math.atan2(-w.tip[1] * up - hy, w.tip[0] - hx) + (this.wBase || 0) + up * (this.lift ? this.lift.ang : 0);
+    this.wedgeAng = a;
     // collision box is thicker than the 5 mm plate (so nothing tunnels through it while it lifts); the extra
     // thickness is on the underside and the wedge never props the robot on the floor (noPlanes)
     const th = 0.011, off = th - 0.0025, nx = -Math.sin(a) * up, ny = Math.cos(a) * up;
@@ -144,7 +145,20 @@ export class Robot {
       const target = lf.hold > 0 && this.powered ? this.d.wedge.lift.max : 0;
       const step = clamp(target - lf.ang, -this.d.wedge.lift.speed * dt, this.d.wedge.lift.speed * dt);
       lf.omega = step / dt; lf.ang += step;
-      if (Math.abs(step) > 1e-6) this.setWedge(this.wedgeUp);
+      // passive hinge: the wedge rests on the floor (it never sinks into it, and it follows bumps)
+      const up = this.wedgeUp, w = this.d.wedge, a0 = Math.atan2(-w.tip[1] * up + w.hinge[1] * up, w.tip[0] - w.hinge[0]);
+      const Lw = Math.hypot(w.tip[0] - w.hinge[0], w.tip[1] - w.hinge[1]);
+      const H = B.toWorld(v3(w.hinge[0], -w.hinge[1] * up, 0)), fx = B.dirWorld(v3(1, 0, 0)), fy = B.dirWorld(v3(0, 1, 0));
+      const A_ = Lw * fx.y, B_ = Lw * fy.y, C_ = 0.0025 - H.y, R_ = Math.hypot(A_, B_);
+      let x = -0.25;                                     // droops to its stop when nothing holds it up
+      if (R_ > 1e-6 && Math.abs(C_) <= R_) {
+        const ph = Math.atan2(B_, A_), dA = Math.acos(C_ / R_);
+        const s1 = ph + dA, s2 = ph - dA;
+        const aS = Math.abs(angWrap(s1 - a0)) < Math.abs(angWrap(s2 - a0)) ? s1 : s2;
+        x = clamp(up * angWrap(aS - a0), -0.25, 0.6);
+      }
+      const wb = up * x;
+      if (Math.abs(step) > 1e-6 || Math.abs(wb - (this.wBase || 0)) > 0.002) { this.wBase = wb; this.setWedge(this.wedgeUp); }
       lf.I = Math.abs(lf.omega) > 0.1 ? 2.5 : 0;
     }
 
@@ -235,8 +249,8 @@ export class Robot {
       const axisW = B.dirWorld(W.axis);
       B.applyTorque(mul(axisW, -Tm));                  // spin-up kicks the chassis the other way
       // gyroscope: turning with a spinning weapon tilts the robot
-      const L = mul(axisW, W.I * W.omega * 0.6), yawRate = v3(0, B.w.y, 0);
-      let tg = cross(L, yawRate); const tl = len(tg); if (tl > 0.22) tg = mul(tg, 0.22 / tl);
+      const L = mul(axisW, W.I * W.omega * 0.3), yawRate = v3(0, B.w.y, 0);
+      let tg = cross(L, yawRate); const tl = len(tg); if (tl > 0.1) tg = mul(tg, 0.1 / tl);
       B.applyTorque(tg);
     }
 

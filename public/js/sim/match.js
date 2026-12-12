@@ -102,7 +102,7 @@ export class Match {
   weaponHit(A, B, e) {
     const W = A.weapon, AB = A.body;
     if (Math.abs(W.omega) < 60) return;
-    if (!this.cooled('w' + A.idx + (B ? B.idx : 'w'), 0.09)) return;
+    if (!this.cooled('w' + A.idx + (B ? B.idx : 'w'), B ? 0.09 : 0.3)) return;
     const axis = AB.dirWorld(W.axis), ctr = AB.toWorld(W.c);
     let r = sub(e.p, ctr); r = sub(r, mul(axis, dot(r, axis)));
     if (len(r) < W.r * 0.45) return;                           // the hub area does not bite
@@ -115,10 +115,12 @@ export class Match {
     const k = clamp(0.3 + (bite / 0.005) * 0.5, 0.3, 0.85);  // tooth engagement: faster approach = deeper bite = bigger hit
     const Ew = 0.5 * W.I * W.omega * W.omega, Et = Ew * k;
     const mA = A.d.mass, mEff = B ? 1 / (1 / mA + 1 / B.d.mass) : mA;
-    const J = Math.sqrt(2 * mEff * Et * (B ? 0.55 : 0.4));
-    const dir = norm(add(mul(tip, 0.8), mul(into, 0.42)));
+    const J = Math.sqrt(2 * mEff * Et * (B ? 0.55 : 0.12));   // a steel wall soaks most of it: the robot bounces, it doesn't pinwheel
+    const dir = B ? norm(add(mul(tip, 0.8), mul(into, 0.42))) : norm(add(mul(tip, 0.35), mul(into, 0.9)));   // off a wall: mostly bounced straight back
     if (B) B.body.applyImpulse(mul(dir, J), e.p);
-    AB.applyImpulse(mul(dir, -J), e.p);
+    // the blade's reaction reaches our chassis through the axle (the twist goes into slowing the blade)
+    // (off a wall it is treated as a straight bounce: full wall-hit spin made spinners undrivable)
+    AB.applyImpulse(mul(dir, -J * (B ? 0.65 : 1)), B ? ctr : AB.pos);
     const Enew = Math.max(0, Ew - Et * 1.3);
     W.omega = Math.sign(W.omega) * Math.sqrt(2 * Enew / W.I);
     W.dmg += Et * (B ? 0.0012 : 0.0005);             // every hit wears the belt / bearings a little, wall hits less
@@ -217,7 +219,7 @@ export class Match {
           k: r.key, n: r.label, p: [B.pos.x, B.pos.y, B.pos.z], q: [B.q.x, B.q.y, B.q.z, B.q.w],
           wa: r.wheels.map((w) => +w.angle.toFixed(3)), won: r.wheels.map((w) => (w.on ? 1 : 0)),
           wpa: r.weapon ? +r.weapon.angle.toFixed(3) : 0, wpw: r.weapon ? Math.round(r.weapon.omega) : 0,
-          wu: r.wedgeUp, ar: Object.fromEntries(Object.entries(r.armor).map(([k, a]) => [k, a.on ? 1 : 0])),
+          wu: r.wedgeUp, wg: r.d.wedge ? +r.wedgeAng.toFixed(3) : 0, ar: Object.fromEntries(Object.entries(r.armor).map(([k, a]) => [k, a.on ? 1 : 0])),
           sm: +r.smoke.toFixed(2), fi: r.fire, tm: r.telemetry(), cmd: [+r.cmd.L.toFixed(2), +r.cmd.R.toFixed(2)],
         };
       }),

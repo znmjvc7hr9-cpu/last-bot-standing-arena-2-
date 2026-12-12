@@ -92,11 +92,24 @@ export function buildRobot(key, team) {
   const d = DESIGNS[key], M = mats(team, d.name), g = new THREE.Group(), parts = { wheels: [], armor: {}, M };
   const core = d.shapes.find((s) => s.tag === 'chassis');
   const [cx] = core.c, [hx, hy, hz] = core.h, t = 0.003;
-  // insides, seen when armor comes off: green boards, battery, wires
+  // insides, seen when armor comes off. Bright, clearly "not a lid": yellow LiPo, green boards, red/black wires
   const ins = new THREE.Group(); g.add(ins);
-  ins.add(box(hx * 2 - 0.012, hy * 2 - 0.01, hz * 2 - 0.012, M.inside, cx, 0, 0, 0));
-  const bp = d.parts.battery; ins.add(box(0.034, 0.016, 0.05, new THREE.MeshStandardMaterial({ color: 0x2e5bd6, roughness: 0.5 }), bp[0], 0.001, bp[2], 0.002));
-  for (let i = 0; i < 4; i++) { const w = cyl(0.0012, 0.05, i % 2 ? M.black : new THREE.MeshStandardMaterial({ color: 0xc21d1d }), 6); w.rotation.z = Math.PI / 2; w.position.set(cx, hy - 0.006, -0.01 + i * 0.006); ins.add(w); }
+  const bright = (c, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0.1 });
+  const floorY = -hy + 0.004;
+  ins.add(box(hx * 2 - 0.01, 0.0015, hz * 2 - 0.01, M.black, cx, floorY, 0, 0));                  // dark frame floor
+  const bp = d.parts.battery;
+  const pack = box(0.032, 0.015, 0.046, bright(0xffc400, 0.45), bp[0], floorY + 0.0085, 0, 0.003); ins.add(pack);   // LiPo in yellow wrap
+  pack.add(box(0.033, 0.0155, 0.01, bright(0x111111), 0, 0, 0.012, 0.002));                         // label band
+  // two ESC boards and the receiver
+  for (const s of [-1, 1]) {
+    const b = box(0.026, 0.003, 0.02, bright(0x18a84a, 0.6), cx + 0.012, floorY + 0.004, s * 0.018, 0); ins.add(b);
+    for (let k = 0; k < 3; k++) b.add(box(0.004, 0.002, 0.004, M.black, -0.008 + k * 0.007, 0.002, 0, 0));
+  }
+  const rxp = d.parts.rx; ins.add(box(0.018, 0.008, 0.012, bright(0x222222), rxp[0], floorY + 0.005, rxp[2], 0.001));
+  const ant = cyl(0.0007, 0.05, bright(0xff7a00), 6); ant.rotation.z = Math.PI / 2; ant.position.set(rxp[0] - 0.02, floorY + 0.01, rxp[2]); ins.add(ant);
+  // wire runs from the pack to the boards
+  const red = bright(0xff2020, 0.4), blk = bright(0x0a0a0a, 0.4);
+  for (const [i, m] of [[0, red], [1, blk], [2, red], [3, blk]]) { const w = cyl(0.0014, hx * 1.3, m, 6); w.rotation.z = Math.PI / 2; w.position.set(cx, floorY + 0.016, -0.009 + i * 0.006); ins.add(w); }
   // top plate (painted, with the name), bottom plate, front/back plates
   const top = box(hx * 2, t, hz * 2, M.paintPlain, cx, hy - t / 2, 0, 0.0015);
   // painted face: a decal, text along the robot (reads upright on the TV camera when the robot faces right)
@@ -127,7 +140,7 @@ export function buildRobot(key, team) {
     parts.armor.left = box(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, -hz + t * 0.8, 0.001);
     parts.armor.right = box(hx * 2, hy * 2 - t * 2, t * 1.6, M.ti, cx, 0, hz - t * 0.8, 0.001);
     // wheel arches so the tyres show
-    for (const s of [-1, 1]) for (const w of d.wheels) if (Math.sign(w.hub[2]) === s) { const a = box(d.wheelR * 2.2, 0.004, 0.012, M.black, w.hub[0], hy - 0.002, s * (hz - 0.004), 0.001); ins.add(a); }
+    for (const s of [-1, 1]) for (const w of d.wheels) if (Math.sign(w.hub[2]) === s) { const a = box(d.wheelR * 2.2, 0.004, 0.012, M.black, w.hub[0] - cx, 0.0005, s * (hz - 0.004), 0.001); top.add(a); }   // part of the lid
   }
   for (const k in parts.armor) g.add(parts.armor[k]);
   // drive: wheels + visible gearmotor cans
@@ -150,7 +163,8 @@ export function buildRobot(key, team) {
     const disc = new THREE.Mesh(new THREE.RingGeometry(W.r * 0.55, W.r, 48), M.blur); disc.rotation.x = -Math.PI / 2;
     const holder = new THREE.Group(); holder.position.set(...W.c); holder.add(disc);
     g.add(wg, holder);
-    for (const s of [-1, 1]) { const b = box(0.032, 0.005, 0.034, M.alu, W.c[0] - 0.01, s * (hy - 0.0025), 0, 0.002); g.add(b); }
+    // axle bosses belong to the top and bottom plates (they leave with them)
+    for (const [s, plate] of [[1, top], [-1, parts.armor.bottom]]) { const b = box(0.032, 0.005, 0.034, M.alu, W.c[0] - 0.01 - cx, s * 0.0005, 0, 0.002); plate.add(b); }
     parts.weapon = wg; parts.blur = disc;
   } else if (d.weapon && d.weapon.type === 'drum') {
     const W = d.weapon, wg = new THREE.Group(); wg.position.set(...W.c);
