@@ -394,6 +394,21 @@ export class View3D {
     const rs = view.r.map((s) => new THREE.Vector3(s.p[0], s.p[1], s.p[2]));
     let tgt, pos;
     if (this.camMode === 'free' && this.free) { tgt = new THREE.Vector3(...this.free.tgt); pos = new THREE.Vector3(...this.free.pos); }
+    else if (this.camMode === 'replay' && this.replayCam) {
+      // replay shots framing both robots: slow orbit, low at floor level, high above
+      const rc = this.replayCam;
+      // follow the robot that took the hit; take the other one into the shot while they are close
+      const fi = rc.focus ?? 0, me = rs[fi] || rs[0], other = rs[1 - fi];
+      const sep = other ? me.distanceTo(other) : 9, near = sep < 0.8;
+      const c = near ? me.clone().lerp(other, 0.45) : me.clone();
+      const R = near ? Math.max(0.5, Math.min(1.0, 0.42 + sep * 0.6)) : 0.55;
+      c.y = Math.max(0.02, c.y * 0.9);
+      if (rc.kind === 'orbit') { const a = rc.ang + rc.t * 0.28; pos = c.clone().add(new THREE.Vector3(Math.cos(a) * R, 0.2 + R * 0.28, Math.sin(a) * R)); }
+      else if (rc.kind === 'low') { const a = rc.ang; pos = c.clone().add(new THREE.Vector3(Math.cos(a) * R * 0.85, 0.03, Math.sin(a) * R * 0.85)); pos.y = Math.max(0.045, pos.y); }
+      else { pos = c.clone().add(new THREE.Vector3(Math.cos(rc.ang) * R * 0.3, 0.85 + R * 0.6, Math.sin(rc.ang) * R * 0.3)); }
+      const lim = A - 0.04; pos.x = Math.max(-lim, Math.min(lim, pos.x)); pos.z = Math.max(-lim, Math.min(lim, pos.z));
+      tgt = c;
+    }
     else if (this.camMode === 'top') { tgt = new THREE.Vector3(0, 0, 0); pos = new THREE.Vector3(0, 3.9, 0.35); }
     else if (this.camMode === 'corner' || this.camMode === 'driver') {
       const mid = rs.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, rs.length));
@@ -417,9 +432,10 @@ export class View3D {
       if (pos.z > lim) { pos.y += (pos.z - lim) * 1.2; pos.z = lim; }
       pos.x = Math.max(-lim, Math.min(lim, pos.x));
     }
-    const fov = this.camMode === 'driver' ? 34 : this.camMode === 'corner' ? 40 : 36;
+    const fov = this.camMode === 'driver' ? 34 : this.camMode === 'corner' ? 40 : this.camMode === 'replay' ? (this.replayCam && this.replayCam.kind === 'low' ? 46 : 40) : 36;
     if (this.cam.fov !== fov) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
-    const k = this.snapCam ? 1 : 1 - Math.exp(-dt * (this.camMode === 'chase' ? 6 : this.camMode === 'driver' ? 4 : 2.5));
+    const k = this.snapCam ? 1 : 1 - Math.exp(-dt * (this.camMode === 'chase' ? 6 : this.camMode === 'driver' ? 4 : this.camMode === 'replay' ? 3 : 2.5));
+    if (this.camMode === 'replay') this.snapCam = false;
     this.camT.lerp(tgt, k); this.camP.lerp(pos, k);
     this.shake *= Math.max(0, 1 - dt * 8);
     const sh = this.shake;

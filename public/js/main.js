@@ -8,6 +8,7 @@ import { Sound } from './game/audio.js';
 import * as input from './game/input.js';
 import { Net, SnapBuffer, newCode } from './game/net.js';
 import * as GR from './sim/garage.js';
+import { Recorder, ReplayPlayer, recordCanvas } from './game/replay.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const ui = $('#ui');
@@ -45,7 +46,7 @@ const G = {
 window.__G = G;   // for tests
 // tests: run the simulation n steps without waiting for frames (software GL in CI is very slow)
 window.__Bot = Bot; window.__V = () => view3d;
-window.__step = (n) => { const m = G.match; if (!m) return; for (let i = 0; i < n; i++) { G.ctrl.forEach((c, k) => { if (c === 'net') Object.assign(m.robots[k].input, G.guestIn); else if (c !== 'bot' && window.__in) Object.assign(m.robots[k].input, window.__in[k] || {}); }); G.bots.forEach((b) => b && b.update(DT)); m.step(); } };
+window.__step = (n) => { const m = G.match; if (!m) return; for (let i = 0; i < n; i++) { if (i % 8 === 7) { handleFx(m.takeFx()); const v = m.view(); G.view = v; if (G.rec) G.rec.frame(v); } G.ctrl.forEach((c, k) => { if (c === 'net') Object.assign(m.robots[k].input, G.guestIn); else if (c !== 'bot' && window.__in) Object.assign(m.robots[k].input, window.__in[k] || {}); }); G.bots.forEach((b) => b && b.update(DT)); m.step(); } };
 
 function startMatch(setup) {
   // setup: { robots:[k,k], names:[a,b], ctrl:['p1'|'solo'|'p2'|'bot'|'net'], level, seed, you:[idx] }
@@ -54,6 +55,7 @@ function startMatch(setup) {
   G.ctrl = setup.ctrl; G.you = setup.you || []; G.names = setup.names;
   G.bots = setup.ctrl.map((c, i) => (c === 'bot' ? new Bot(G.match, i, setup.level || 'normal') : null));
   G.acc = 0; G.slow = 0; G.paused = false; G.overShown = false; G.lastIntro = -1; G.buf = null;
+  G.rec = G.mode === 'demo' ? null : new Recorder(); stopReplay();
   view3d.setRobots(setup.robots.map((k, i) => ({ k, team: i })));
   view3d.camMode = G.mode === 'demo' ? 'tv' : store.get('cam', 'tv');
   hud.clear(); hud.root.classList.toggle('hidden', G.mode === 'demo');
@@ -64,6 +66,7 @@ function startMatch(setup) {
 }
 function guestStart(setup) {
   G.setup = setup; G.match = null; G.buf = new SnapBuffer(); G.you = [1]; G.names = setup.names; G.overShown = false; G.lastIntro = -1;
+  G.rec = new Recorder(); stopReplay();
   view3d.setRobots(setup.robots.map((k, i) => ({ k, team: i })));
   hud.clear(); hud.root.classList.remove('hidden');
   input.resetWeapons(); input.setEnabled(true); sound.robots(2); helpText();
@@ -75,6 +78,7 @@ function helpText() {
 }
 
 function handleFx(list) {
+  if (G.rec && list.length) G.rec.addFx(list, G.match ? G.match.t : G.view ? G.view.t : 0);
   for (const e of list) {
     if (e.k === 'hit' && e.t !== undefined && e.E > 2 && G.mode !== 'demo') hud.xrayInfo(e.t, (e.kind === 'weapon' ? 'WEAPON HIT ' : e.kind === 'ram' ? 'RAMMED ' : 'HIT THE WALL ') + Math.round(e.E) + ' J', 'hit');
     if (e.k === 'hit') {
@@ -86,7 +90,7 @@ function handleFx(list) {
     else if (e.k === 'log') { if (G.mode !== 'demo') { hud.log(e, G.names); if (e.r >= 0 && (e.level === 'bad' || e.level === 'warn')) { const sm = shortMsg(e); hud.xrayInfo(e.r, sm.s, sm.c); } } }
     else if (e.k === 'dent' || e.k === 'crack' || e.k === 'zap') view3d.fxEvent(e);
     else if (e.k === 'go') { hud.big('FIGHT!', '', 900); if (G.mode !== 'demo') sound.horn(); }
-    else if (e.k === 'over') { if (G.mode === 'demo') setTimeout(() => G.mode === 'demo' && demo(), 4000); else setTimeout(() => showResult(e), 2200); }
+    else if (e.k === 'over') { if (G.mode === 'demo') setTimeout(() => G.mode === 'demo' && demo(), 4000); else setTimeout(() => afterFight(e), 1800); }
   }
 }
 
@@ -97,6 +101,13 @@ function loop(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   const m = G.match;
   let view = null;
+  if (G.replay) {
+    const v = G.replay.tick(dt * (window.__rpSpeed || 1));
+    if (v) { view3d.apply(v); view3d.frame(v, dt, 0); if (G.clipRec) G.clipRec.draw(); }
+    const lbl = document.querySelector('.rp .slow'); if (lbl) lbl.style.opacity = G.replay.slow ? 1 : 0;
+    if (G.replay.done) endReplay();
+    return;
+  }
   if (G.mode === 'guest') {
     view = G.buf && G.buf.get(0.1);
     if (view) {
@@ -126,6 +137,7 @@ function loop(now) {
   }
   if (view) {
     G.view = view; perfTick(dt);
+    if (G.rec) G.rec.frame(view);
     if (view.st === 'intro') { const n = Math.ceil(view.intro - view.t); if (n !== G.lastIntro && n > 0) { G.lastIntro = n; if (G.mode !== 'demo') sound.beep(660, 0.12, 0.15); } }
     view3d.apply(view);
     view3d.frame(view, dt, G.you[0] ?? 0);
@@ -149,6 +161,7 @@ function demo() {
 }
 
 function home() {
+  stopReplay();
   if (G.mode !== 'demo') demo();
   input.setEnabled(false);
   const el = screen(`
@@ -376,9 +389,60 @@ function endOnline(text) {
   G.match = null; G.mode = 'menu'; input.setEnabled(false); sound.stopRobots();
 }
 
+// ------------------------------------------------------------------ replays
+function afterFight(e) {
+  if (G.overShown || G.mode === 'demo') return;
+  if (G.rec) G.rec.close();
+  const clip = G.rec && G.rec.bestClip;
+  if (clip && store.get('autoReplay', true)) playClip(clip, () => showResult(e)); else showResult(e);
+}
+function stopReplay() { if (G.replay) { G.replay.stop(); G.replay = null; } if (G.clipRec) { G.clipRec.cancel(); G.clipRec = null; } }
+function playClip(clip, cb, record) {
+  stopReplay();
+  hud.root.classList.add('hidden'); input.setEnabled(false);
+  const what = clip.E >= 1 ? `${clip.title} · ${Math.round(clip.E)} J` : clip.title;
+  const el = screen(`<div class="rp"><i class="bar t"></i><i class="bar b"></i><div class="rpl"><b>REPLAY</b> ${what}</div><div class="slow">SLOW MOTION</div>
+    <div class="rps">${record ? '<span class="rec">● REC</span> SAVING VIDEO…' : 'SPACE / CLICK TO SKIP'}</div></div>`, 'rpw');
+  G.replay = new ReplayPlayer(clip, view3d, { onFx: (x) => { if (x.k === 'hit') sound.hit(x.E, x.kind); } });
+  G.replay.cb = cb; G.replay.clip = clip;
+  if (record) G.clipRec = clipRecorder(what);
+  if (!record) { const skip = () => { if (G.replay) G.replay.stop(); }; el.onclick = skip; G.replay.skipKey = skip; }
+}
+function endReplay() {
+  const R = G.replay; G.replay = null;
+  // back to the real end of the fight: models with all their damage
+  const keys = R.clip.keys; view3d.setRobots(keys.map((k, i) => ({ k, team: i })));
+  if (G.rec) for (const d of G.rec.deform) view3d.fxEvent(d);
+  view3d.camMode = store.get('cam', 'tv');
+  if (G.clipRec) { const cr = G.clipRec; G.clipRec = null; cr.finish(); }
+  R.cb && R.cb();
+}
+// draws each replay frame into a 1280x720 canvas with the logo and the hit, and records that
+function clipRecorder(what) {
+  const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720;
+  const g = cv.getContext('2d'), src = view3d.canvas;
+  const rec = recordCanvas(cv);
+  if (!rec) { hud.toast('THIS BROWSER CAN’T RECORD VIDEO'); return { draw() {}, finish() {}, cancel() {} }; }
+  let off = false;
+  return {
+    draw() {
+      if (off) return;
+      const sw = src.width, sh = src.height, k = Math.max(1280 / sw, 720 / sh), w = sw * k, h = sh * k;
+      g.drawImage(src, (1280 - w) / 2, (720 - h) / 2, w, h);
+      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, 1280, 64); g.fillRect(0, 656, 1280, 64);
+      g.fillStyle = '#ffd400'; g.font = 'bold 30px Anton, Impact, sans-serif'; g.textBaseline = 'middle'; g.fillText('LAST BOT STANDING · ARENA 2', 26, 33);
+      g.fillStyle = '#e9ecef'; g.font = 'bold 22px "Chakra Petch", sans-serif'; g.textAlign = 'right'; g.fillText(what, 1254, 33);
+      g.fillStyle = '#9aa2ac'; g.font = '18px "Chakra Petch", sans-serif'; g.fillText((G.names || []).join(' vs ') + '  ·  lbs-arena2.pages.dev', 1254, 688); g.textAlign = 'left';
+      if (G.replay && G.replay.slow) { g.fillStyle = '#ffd400'; g.font = 'bold 18px "Chakra Petch", sans-serif'; g.fillText('SLOW MOTION', 26, 688); }
+    },
+    finish() { off = true; rec.stop().then((blob) => { if (!blob || !blob.size) { hud.toast('VIDEO FAILED'); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'last-bot-standing-clip.' + rec.ext; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); G.lastClip = blob; hud.toast('VIDEO SAVED: ' + a.download); }); },
+    cancel() { off = true; rec.stop(); },
+  };
+}
+
 // ------------------------------------------------------------------ result, pause
 function showResult(r) {
-  if (G.overShown || G.mode === 'demo') return; G.overShown = true;
+  if (G.mode === 'demo') return; G.overShown = true; G.lastResult = r;
   input.setEnabled(false); sound.stopRobots();
   const names = G.names, w = r.winner;
   const youWon = G.you.length === 1 ? w === G.you[0] : null;
@@ -389,8 +453,15 @@ function showResult(r) {
     <table class="tbl"><tr><th></th><th>WEAPON HITS</th><th>BIGGEST HIT</th><th>DAMAGE DEALT</th><th>AGGRESSION</th></tr>
     ${[0, 1].map((i) => `<tr><td style="color:${i ? 'var(--blue)' : 'var(--red)'};font-weight:700">${names[i]}</td><td>${s[i].hits}</td><td>${s[i].best} J</td><td>${s[i].dealt} J</td><td>${Math.round(s[i].aggr)} s</td></tr>`).join('')}</table>
     <h3>WHAT HAPPENED</h3><p>${(G.match ? G.match.logs : []).filter((l) => l.level === 'bad').slice(-5).map((l) => `<b style="color:${l.r ? 'var(--blue)' : 'var(--red)'}">${names[l.r] || ''}</b> ${l.text}`).join('<br>') || 'Clean fight.'}</p>
+    <div class="row" style="margin-top:14px;gap:8px">${G.rec && G.rec.bestClip ? `<button class="btn ghost sm" data-rp="best">▶ BIGGEST HIT (${Math.round(G.rec.bestClip.E)} J)</button>` : ''}${G.rec && G.rec.finish ? '<button class="btn ghost sm" data-rp="finish">▶ THE FINISH</button>' : ''}${G.rec && (G.rec.bestClip || G.rec.finish) ? '<button class="btn ghost sm" data-rp="save">⬇ SAVE CLIP AS VIDEO</button>' : ''}
+      <label class="tag chk"><input type="checkbox" data-auto ${store.get('autoReplay', true) ? 'checked' : ''}> REPLAY THE BIGGEST HIT AFTER EVERY FIGHT</label></div>
     <div class="row end" style="margin-top:16px"><button class="btn ghost" data-menu>MENU</button>${G.mode === 'guest' ? '<button class="btn y" data-again>ASK FOR REMATCH</button>' : '<button class="btn y" data-again>REMATCH</button>'}</div></div>`);
   el.querySelector('[data-menu]').onclick = () => { if (G.net) { G.net.close(); G.net = null; } home(); };
+  el.querySelector('[data-auto]').onchange = (ev) => store.set('autoReplay', ev.target.checked);
+  el.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => {
+    const c = b.dataset.rp === 'finish' ? G.rec.finish : b.dataset.rp === 'best' ? G.rec.bestClip : G.rec.bestClip || G.rec.finish;
+    playClip(c, () => showResult(r), b.dataset.rp === 'save');
+  }));
   el.querySelector('[data-again]').onclick = () => {
     if (G.mode === 'host') { G.hostStart && G.hostStart(); }
     else if (G.mode === 'guest') { G.net && G.net.send({ k: 'rematch' }, true); el.querySelector('[data-again]').textContent = 'WAITING FOR HOST…'; }
@@ -411,6 +482,7 @@ function pause() {
   el.querySelector('[data-q]').onclick = home;
 }
 window.addEventListener('keydown', (e) => {
+  if (G.replay) { if (G.replay.skipKey && ['Space', 'Enter', 'Escape', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); G.replay.skipKey(); } return; }
   if (e.code === 'Escape' || (e.code === 'KeyP' && G.mode !== 'duo')) {
     if (ui.innerHTML && G.paused) { closeUi(); G.paused = false; input.setEnabled(true); return; }
     if (!ui.innerHTML) pause();

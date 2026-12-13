@@ -115,7 +115,7 @@ export class SnapBuffer {
 }
 const L = (x, y, k) => x + (y - x) * k;
 function lerpQ(a, b, k) { let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = d < 0 ? -1 : 1; const q = [0, 1, 2, 3].map((i) => L(a[i], b[i] * s, k)); const n = Math.hypot(...q) || 1; return q.map((x) => x / n); }
-function lerpView(a, b, k) {
+export function lerpView(a, b, k) {
   const out = { ...b, t: L(a.t, b.t, k), ft: L(a.ft, b.ft, k) };
   out.r = b.r.map((rb, i) => {
     const ra = a.r[i]; if (!ra) return rb;
