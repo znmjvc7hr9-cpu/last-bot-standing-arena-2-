@@ -6,7 +6,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { DESIGNS, ARENA } from '../sim/designs.js';
+import { DESIGNS, ARENA, ARENAS } from '../sim/designs.js';
+import { SAW, HAMMER, RAMP } from '../sim/hazards.js';
 import { buildRobot, makeWheel, mats, box, PAINT } from './models.js';
 import { Xray } from './xray.js';
 
@@ -259,7 +260,72 @@ export class View3D {
   }
 
   // apply a view (positions etc.)
+  // hazards of the current arena (saws, hammer, pit, ramps); rebuilt when the arena changes
+  setArena(key) {
+    if (this.arenaKey === key) return;
+    this.arenaKey = key;
+    if (this.hzG) { this.scene.remove(this.hzG); this.hzG = null; }
+    const cfg = ARENAS[key] || {}, g = new THREE.Group(); this.hzG = g; this.hz3 = { saws: [], hammer: null, pit: null };
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8a9099, metalness: 0.9, roughness: 0.35 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, metalness: 0 });
+    const stripes = canvasTex(256, 32, (c, w, h) => hazard(c, 0, 0, w, h, 10)); stripes.wrapS = THREE.RepeatWrapping;
+    const yb = new THREE.MeshStandardMaterial({ map: stripes, roughness: 0.6 });
+    const border = (x, z, hx, hz, w = 0.012) => {
+      for (const [px, pz, sx, sz] of [[x, z - hz - w / 2, hx * 2 + w * 2, w], [x, z + hz + w / 2, hx * 2 + w * 2, w], [x - hx - w / 2, z, w, hz * 2], [x + hx + w / 2, z, w, hz * 2]]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.0015, sz), yb); m.position.set(px, 0.0008, pz); m.receiveShadow = true; g.add(m);
+      }
+    };
+    // floor saws: a dark slot with a hazard border, a toothed blade that rises out of it
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 1, roughness: 0.25 });
+    for (const [x, z] of cfg.saws || []) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(SAW.slot * 2, 0.001, 0.014), dark); slot.position.set(x, 0.0006, z); g.add(slot);
+      border(x, z, SAW.slot, 0.007, 0.01);
+      const blade = new THREE.Group(), disc = new THREE.Mesh(new THREE.CylinderGeometry(SAW.r, SAW.r, 0.003, 40), bladeMat);
+      disc.rotation.x = Math.PI / 2; blade.add(disc);
+      for (let i = 0; i < 16; i++) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.0035), bladeMat); const a = (i / 16) * Math.PI * 2; t.position.set(Math.cos(a) * SAW.r, Math.sin(a) * SAW.r, 0); t.rotation.z = a + 0.6; blade.add(t); }
+      blade.position.set(x, -SAW.r, z); blade.castShadow = true; g.add(blade);
+      this.hz3.saws.push(blade);
+    }
+    // the hammer: a post at the wall, an arm, a heavy head; plus its strike zone painted on the floor
+    if (cfg.hammer) {
+      const sd = cfg.hammer.side || -1, hx = cfg.hammer.x || 0, pz = sd * (A - 0.05);
+      const zone = new THREE.Mesh(new THREE.RingGeometry(HAMMER.zoneR - 0.012, HAMMER.zoneR, 40), new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.55 }));
+      zone.rotation.x = -Math.PI / 2; zone.position.set(hx, 0.0012, sd * (A - 0.05 - HAMMER.reach)); g.add(zone);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.08), new THREE.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.8, roughness: 0.4 })); post.position.set(hx, 0.06, pz); post.castShadow = true; g.add(post);
+      const piv = new THREE.Group(); piv.position.set(hx, 0.1, pz); g.add(piv);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, HAMMER.reach), new THREE.MeshStandardMaterial({ color: Y, metalness: 0.3, roughness: 0.5 })); arm.position.set(0, 0, -sd * HAMMER.reach / 2); arm.castShadow = true; piv.add(arm);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.07), steel); head.position.set(0, -0.03, -sd * HAMMER.reach); head.castShadow = true; piv.add(head);
+      this.hz3.hammer = { piv, sd };
+    }
+    // the pit: a black hole with a hazard border and two lid halves that swing down
+    if (cfg.pit) {
+      const P = cfg.pit;
+      const hole = new THREE.Mesh(new THREE.PlaneGeometry(P.h * 2, P.h * 2), new THREE.MeshBasicMaterial({ color: 0x000000 })); hole.rotation.x = -Math.PI / 2; hole.position.set(P.x, 0.0009, P.z); hole.visible = false; g.add(hole);
+      border(P.x, P.z, P.h, P.h, 0.018);
+      const lidMat = new THREE.MeshStandardMaterial({ color: 0x5a6068, metalness: 0.85, roughness: 0.45 }), lids = [];
+      for (const s2 of [-1, 1]) { const hinge = new THREE.Group(); hinge.position.set(P.x + s2 * P.h, 0.001, P.z); const lid = new THREE.Mesh(new THREE.BoxGeometry(P.h, 0.003, P.h * 2), lidMat); lid.position.set(-s2 * P.h / 2, 0, 0); lid.receiveShadow = true; hinge.add(lid); g.add(hinge); lids.push({ hinge, s: s2 }); }
+      this.hz3.pit = { hole, lids };
+    }
+    // kick ramps: 45° steel plates along every wall
+    if (cfg.ramps) {
+      const L = Math.SQRT2 * RAMP, mat = new THREE.MeshStandardMaterial({ color: 0x4a4f56, metalness: 0.85, roughness: 0.4 });
+      for (let i = 0; i < 4; i++) {
+        const w = new THREE.Group(); w.rotation.y = (i * Math.PI) / 2;
+        const p = new THREE.Mesh(new THREE.BoxGeometry(2 * A, 0.004, L), mat); p.position.set(0, RAMP / 2, -A + RAMP / 2); p.rotation.x = -Math.PI / 4; p.receiveShadow = true; p.castShadow = true; w.add(p);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(2 * A, 0.0045, 0.012), yb); band.position.set(0, 0.006, -A + RAMP - 0.004); band.rotation.x = -Math.PI / 4; w.add(band);
+        g.add(w);
+      }
+    }
+    this.scene.add(g);
+  }
+
   apply(view) {
+    if (view.ar !== undefined) this.setArena(view.ar);
+    if (view.hz && this.hz3) {
+      this.hz3.saws.forEach((b, i) => { const u = view.hz.s[i] || 0; b.position.y = -SAW.r + 0.004 + u * SAW.up; b.rotation.z -= u * 0.9; b.visible = u > 0.02; });
+      if (this.hz3.hammer && view.hz.h !== null) this.hz3.hammer.piv.rotation.x = this.hz3.hammer.sd * view.hz.h;
+      if (this.hz3.pit && view.hz.p !== null) { const o = view.hz.p; this.hz3.pit.hole.visible = o > 0.02; this.hz3.pit.lids.forEach((l) => (l.hinge.rotation.z = l.s * o * 1.5)); }
+    }
     view.r.forEach((s, i) => {
       const R = this.robots[i]; if (!R) return;
       R.g.position.set(s.p[0], s.p[1], s.p[2]); R.g.quaternion.set(s.q[0], s.q[1], s.q[2], s.q[3]);

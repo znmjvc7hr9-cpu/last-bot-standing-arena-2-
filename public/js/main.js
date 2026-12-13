@@ -1,7 +1,7 @@
 // Last Bot Standing: Arena 2 — menus and game loop.
 import { Match, DT } from './sim/match.js';
 import { Bot } from './sim/ai.js';
-import { DESIGNS, DESIGN_KEYS } from './sim/designs.js';
+import { DESIGNS, DESIGN_KEYS, ARENAS, ARENA_KEYS } from './sim/designs.js';
 import { View3D } from './game/render.js';
 import { Hud, shortMsg } from './game/hud.js';
 import { Sound } from './game/audio.js';
@@ -52,7 +52,7 @@ window.__step = (n) => { const m = G.match; if (!m) return; for (let i = 0; i < 
 function startMatch(setup) {
   // setup: { robots:[k,k], names:[a,b], ctrl:['p1'|'solo'|'p2'|'bot'|'net'], level, seed, you:[idx] }
   G.setup = setup;
-  G.match = new Match({ robots: setup.robots, names: setup.names, seed: setup.seed || (Math.random() * 1e9) | 0, intro: setup.intro ?? 3 });
+  G.match = new Match({ robots: setup.robots, names: setup.names, seed: setup.seed || (Math.random() * 1e9) | 0, intro: setup.intro ?? 3, arena: setup.arena || 'box' });
   G.ctrl = setup.ctrl; G.you = setup.you || []; G.names = setup.names;
   G.bots = setup.ctrl.map((c, i) => (c === 'bot' ? new Bot(G.match, i, setup.level || 'normal') : null));
   G.acc = 0; G.slow = 0; G.paused = false; G.overShown = false; G.lastIntro = -1; G.buf = null;
@@ -157,7 +157,7 @@ function demo() {
   G.mode = 'demo'; if (G.net) { G.net.close(); G.net = null; }
   const pick = () => DESIGN_KEYS[Math.floor(Math.random() * DESIGN_KEYS.length)];
   let a = pick(), b = pick(); if (a === 'doorstop' && b === 'doorstop') b = 'fang';
-  startMatch({ robots: [a, b], names: [DESIGNS[a].name, DESIGNS[b].name], ctrl: ['bot', 'bot'], level: 'hard', intro: 1.5 });
+  startMatch({ robots: [a, b], names: [DESIGNS[a].name, DESIGNS[b].name], ctrl: ['bot', 'bot'], level: 'hard', intro: 1.5, arena: ARENA_KEYS[Math.floor(Math.random() * ARENA_KEYS.length)] });
   view3d.camMode = 'tv';
 }
 
@@ -204,6 +204,13 @@ function card(k, sel) {
   return `<button class="card ${sel || ''}" data-k="${k}"${d.custom && !isOk(k) ? ' disabled' : ''}><div class="who"></div><div class="wn">${d.weaponName}</div><div class="nm">${d.name}</div><p>${blurb}</p>${stats(k).map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.min(1, f) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</button>`;
 }
 
+function arenaRow() {
+  const cur = store.get('arena', 'box');
+  return `<h3>ARENA</h3><div class="row" data-arena>${ARENA_KEYS.map((k) => `<button class="chip ${k === cur ? 'on' : ''}" data-k="${k}" title="${ARENAS[k].blurb}">${ARENAS[k].name}</button>`).join('')}</div><p class="g-note" data-arena-note>${ARENAS[cur].blurb}</p>`;
+}
+function bindArena(el) {
+  el.querySelectorAll('[data-arena] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-arena] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); store.set('arena', b.dataset.k); const n = el.querySelector('[data-arena-note]'); if (n) n.textContent = ARENAS[b.dataset.k].blurb; }));
+}
 function slowmoRow() {
   const sm = store.get('slowmo', 'big');
   return `<h3>SLOW MOTION ON HITS <span class="tag">· TIME TO READ THE DAMAGE VIEW · KEY M IN THE FIGHT</span></h3><div class="row" data-sm>${[['off', 'OFF'], ['big', 'BIG HITS'], ['every', 'EVERY HIT']].map(([k, t]) => `<button class="chip ${k === sm ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
@@ -215,8 +222,10 @@ function pickBot() {
     <h3>YOUR ROBOT</h3><div data-me>${cardSets((k) => (k === me ? 'on' : ''))}</div>
     <h3>BOT ROBOT</h3><div class="row" data-foe>${DESIGN_KEYS.map((k) => `<button class="chip ${k === foe ? 'on' : ''}" data-k="${k}">${DESIGNS[k].name}</button>`).join('')}<button class="chip" data-k="random">RANDOM</button></div>
     <h3>BOT LEVEL</h3><div class="row" data-lvl>${[['dummy', 'TARGET · DOESN’T FIGHT BACK'], ['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']].map(([k, t]) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>
+    ${arenaRow()}
     ${slowmoRow()}
     <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
+  bindArena(el);
   const group = (sel, set) => el.querySelectorAll(sel + ' [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); set(b.dataset.k); }));
   group('[data-me]', (k) => (me = k)); group('[data-foe]', (k) => (foe = k)); group('[data-lvl]', (k) => (lvl = k)); group('[data-sm]', (k) => store.set('slowmo', k));
   el.querySelector('[data-back]').onclick = home;
@@ -224,7 +233,7 @@ function pickBot() {
     store.set('robot', me); store.set('foe', foe); store.set('level2', lvl);
     const f = foe === 'random' ? DESIGN_KEYS[Math.floor(Math.random() * 3)] : foe;
     G.mode = 'bot'; closeUi();
-    startMatch({ robots: [me, f], names: ['YOU', (lvl === 'dummy' ? 'TARGET · ' : 'BOT · ') + DESIGNS[f].name], ctrl: ['solo', 'bot'], level: lvl, you: [0] });
+    startMatch({ robots: [me, f], names: ['YOU', (lvl === 'dummy' ? 'TARGET · ' : 'BOT · ') + DESIGNS[f].name], ctrl: ['solo', 'bot'], level: lvl, you: [0], arena: store.get('arena', 'box') });
   };
 }
 
@@ -235,13 +244,15 @@ function pickDuo() {
     <p>RED drives with <b>W A S D</b> and switches the weapon with <b>SPACE</b>. BLUE drives with the <b>ARROWS</b> and uses <b>ENTER</b>. Two gamepads work too.</p>
     <h3 style="color:var(--red)">RED · PLAYER 1</h3><div data-a>${cardSets((k) => (k === a ? 'on' : ''))}</div>
     <h3 style="color:var(--blue)">BLUE · PLAYER 2</h3><div data-b>${cardSets((k) => (k === b ? 'on p2' : ''))}</div>
+    ${arenaRow()}
     ${slowmoRow()}
     <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>FIGHT</button></div></div>`);
   el.querySelectorAll('[data-sm] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-sm] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); store.set('slowmo', b.dataset.k); }));
+  bindArena(el);
   const group = (sel, set, cls) => el.querySelectorAll(sel + ' [data-k]').forEach((x) => (x.onclick = () => { el.querySelectorAll(sel + ' [data-k]').forEach((y) => y.classList.remove('on', 'p2')); x.classList.add('on'); if (cls) x.classList.add(cls); set(x.dataset.k); }));
   group('[data-a]', (k) => (a = k)); group('[data-b]', (k) => (b = k), 'p2');
   el.querySelector('[data-back]').onclick = home;
-  el.querySelector('[data-go]').onclick = () => { store.set('robot', a); store.set('robot2', b); G.mode = 'duo'; closeUi(); startMatch({ robots: [a, b], names: ['RED', 'BLUE'], ctrl: ['p1', 'p2'], you: [0, 1] }); };
+  el.querySelector('[data-go]').onclick = () => { store.set('robot', a); store.set('robot2', b); G.mode = 'duo'; closeUi(); startMatch({ robots: [a, b], names: ['RED', 'BLUE'], ctrl: ['p1', 'p2'], you: [0, 1], arena: store.get('arena', 'box') }); };
 }
 
 // ---------------------------------------------------------------- GARAGE: your own robot from real parts
@@ -466,7 +477,9 @@ function lobby(o) {
     <table class="tbl"><tr><th>PLAYER</th><th>ROBOT</th><th>CORNER</th></tr>
       <tr><td data-p0>${o.create ? o.name : '…'}</td><td data-r0>${o.create ? DESIGNS[o.robot].name : ''}</td><td style="color:var(--red)">RED</td></tr>
       <tr><td data-p1>${o.create ? '…' : o.name}</td><td data-r1>${o.create ? '' : DESIGNS[o.robot].name}</td><td style="color:var(--blue)">BLUE</td></tr></table>
+    ${o.create ? arenaRow() : '<p class="g-note" data-arena-guest></p>'}
     <div class="row end" style="margin-top:16px">${o.create ? '<button class="btn y big" data-go disabled>START FIGHT</button>' : '<span class="tag">THE HOST STARTS THE FIGHT</span>'}</div></div>`);
+  if (o.create) bindArena(el);
   const st = (t) => { const s = $('[data-st]'); if (s) s.textContent = t; };
   el.querySelector('[data-back]').onclick = () => { G.net && G.net.close(); G.net = null; home(); };
   G.net = new Net({
@@ -496,7 +509,7 @@ function lobby(o) {
   const hostStart = () => {
     if (!L.friend) return;
     const mine = o.build ? 'net0' : o.robot; if (o.build) GR.register('net0', o.build);
-    const setup = { robots: [mine, L.friend.robot], names: [o.name, L.friend.name], seed: (Math.random() * 1e9) | 0, builds: [o.build || null, L.friend.build || null] };
+    const setup = { robots: [mine, L.friend.robot], names: [o.name, L.friend.name], seed: (Math.random() * 1e9) | 0, builds: [o.build || null, L.friend.build || null], arena: store.get('arena', 'box') };
     G.mode = 'host'; closeUi();
     G.net.send({ k: 'setup', ...setup }, true);
     startMatch({ ...setup, ctrl: ['solo', 'net'], you: [0] });

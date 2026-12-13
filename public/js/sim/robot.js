@@ -344,7 +344,9 @@ export class Robot {
     const arm = this.armor[face];
     let soak = 0;
     if (arm.on) {
-      soak = Math.min(E * 0.5, arm.J);
+      // thick, strong plates stop most of a hit; thin ones let more through to the parts behind them
+      const frac = clamp(0.3 + arm.max / 160, 0.35, 0.85) * (0.6 + 0.4 * arm.J / arm.max);
+      soak = Math.min(E * frac, arm.J);
       arm.J -= soak * 0.8 + E * 0.1;
       if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (this.d.panels && this.d.panels[face] && this.d.panels[face].mat === 'pla') { for (let k = 0; k < 3; k++) this.m.debris(this, 'chunk', face, p); } else this.m.debris(this, 'plate', face, p); }
     }
@@ -379,7 +381,7 @@ export class Robot {
     if (this.weapon) parts.push({ k: 'weapon', pos: this.weapon.c, tough: 40 }, { k: 'wmotor', pos: this.parts.wmotor, tough: 24 });
     let sum = 0.45; const ws = parts.map((q) => { const d2 = len(sub(lp, q.pos)); const x = Math.exp(-(d2 * d2) / (0.07 * 0.07)); sum += x; return x; });
     parts.forEach((q, i) => {
-      const dmg = pass * (ws[i] / sum) / q.tough;
+      const dmg = pass * (ws[i] / sum) / (q.tough * (this.d.innerTough || 1));      // innerTough: shock-mounted electronics, a stiff box
       if (dmg < 0.002) return;
       if (q.k === 'motor') { const mo = q.ref.motor; mo.dmg += dmg; if (mo.dmg >= 1 && !mo.dead) { mo.dead = true; this.m.log(this, q.ref.id + ' DRIVE MOTOR SMASHED', 'bad'); } }
       else if (q.k === 'battery') {

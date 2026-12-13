@@ -8,7 +8,7 @@ const PRE = 3.2, POST = 2.6;
 
 function slim(v) {
   return {
-    t: v.t, st: v.st, ft: v.ft, tl: v.tl, intro: v.intro,
+    t: v.t, st: v.st, ft: v.ft, tl: v.tl, intro: v.intro, ar: v.ar, hz: v.hz,
     r: v.r.map((s) => ({ ...s, tm: s.tm ? { m: s.tm.m, wr: s.tm.wr, wb: s.tm.wb } : null })),
     d: v.d,
   };

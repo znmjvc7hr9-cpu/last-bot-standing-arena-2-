@@ -43,6 +43,15 @@ export function shortMsg(e) {
   if (/(BAR|DRUM) BENT/.test(t)) return { s: t.startsWith('BAR') ? 'BAR' : 'DRUM', c: 'warn' };
   if (/^COUNTED OUT/.test(t)) return { s: 'COUNTED OUT', c: 'bad' };
   if (/REFEREE/.test(t)) return { s: 'REFEREE: SEPARATED', c: 'info' };
+  if (/HAMMER/.test(t)) return { s: 'HAMMER', c: 'warn' };
+  if (/FLOOR SAW/.test(t)) return { s: 'SAW', c: 'warn' };
+  if (/FELL INTO THE PIT/.test(t)) return { s: 'IN THE PIT', c: 'bad' };
+  if (/PIT IS OPEN/.test(t)) return { s: 'THE PIT IS OPEN', c: 'info' };
+  if (/WEDGE DEFLECTED/.test(t)) return { s: 'DEFLECTED', c: 'info' };
+  if (/DRIVE SIGNAL WIRE CUT/.test(t)) return { s: 'DRIVE SIGNAL WIRE', c: 'bad' };
+  if (/WEAPON SIGNAL WIRE CUT/.test(t)) return { s: 'WEAPON SIGNAL WIRE', c: 'bad' };
+  if (/WEAPON POWER WIRE CUT/.test(t)) return { s: 'WEAPON POWER WIRE', c: 'bad' };
+  if (/FLIPPER SIGNAL WIRE CUT/.test(t)) return { s: 'FLIPPER WIRE', c: 'bad' };
   return { s: t.length > 28 ? t.slice(0, 26) + '…' : t, c: e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'info' };
 }
 

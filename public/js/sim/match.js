@@ -3,7 +3,8 @@
 import { v3, add, sub, mul, dot, cross, len, norm, clamp, rng, qaxis, qmul, yawOf, angWrap } from './math.js';
 import { World, Body, boxInertia } from './physics.js';
 import { Robot } from './robot.js';
-import { ARENA, FIGHT_TIME, COUNT_OUT } from './designs.js';
+import { ARENA, ARENAS, FIGHT_TIME, COUNT_OUT } from './designs.js';
+import { Hazards } from './hazards.js';
 
 export const DT = 1 / 240;
 
@@ -19,6 +20,8 @@ export class Match {
     this.world.addPlane(v3(0, 0, -1), -A, 0.35, 0.3, 'wall');
     this.world.addPlane(v3(0, 0, 1), -A, 0.35, 0.3, 'wall');
     this.world.addPlane(v3(0, -1, 0), -ARENA.roof, 0.3, 0.2, 'roof');
+    this.arena = ARENAS[o.arena] ? o.arena : 'box';
+    this.hz = new Hazards(this, ARENAS[this.arena]);
     const spawns = [{ x: -0.55, z: 0.0, yaw: 0 }, { x: 0.55, z: 0.0, yaw: Math.PI }];
     this.robots = (o.robots || ['fang', 'thumper']).map((k, i) => {
       const r = new Robot(this, i, k, spawns[i], i);
@@ -48,6 +51,7 @@ export class Match {
     for (const r of this.robots) r.pre(dt);
     const ev = this.world.step(dt);
     for (const e of ev) this.contact(e);
+    this.hz.step(dt);
     // keep debris count sane
     if (this.debrisList.length > 26) { const d = this.debrisList.shift(); this.world.remove(d.body); }
     for (const d of this.debrisList) if (d.body.ghost && this.t > d.body.ghost) d.body.ghost = 0;
@@ -104,7 +108,7 @@ export class Match {
     const J = Math.min(other.mass * (want - have) * 1.15, Jmax);
     other.applyImpulse(mul(n, J), e.p);
     body.applyImpulse(mul(n, -J), e.p);
-    if (other.owner && other.kind === 'robot') { other.owner.lastHitBy = { r: L, t: this.t }; if (J > 0.05 && this.cooled('flipcredit' + L.idx, 0.4)) { L.stats.hits++; L.stats.dealt += 3; this.fx.push({ k: 'hit', p: e.p, n, E: 3, kind: 'flip', t: other.owner.idx, lp: lp3(other.owner, e.p) }); } }
+    if (other.owner && other.kind === 'robot') { other.owner.lastHitBy = { r: L, t: this.t }; if (J > 0.05 && this.cooled('flipcredit' + L.idx, 0.4)) { L.stats.hits++; L.stats.dealt += 8; this.fx.push({ k: 'hit', p: e.p, n, E: 3, kind: 'flip', t: other.owner.idx, lp: lp3(other.owner, e.p) }); } }
   }
 
   weaponHit(A, B, e) {
@@ -124,7 +128,10 @@ export class Match {
     const Ew = 0.5 * W.I * W.omega * W.omega, Et = Ew * k;
     const mA = A.d.mass, mEff = B ? 1 / (1 / mA + 1 / B.d.mass) : mA;
     const J = Math.sqrt(2 * mEff * Et * (B ? 0.55 : 0.12));   // a steel wall soaks most of it: the robot bounces, it doesn't pinwheel
-    const dir = B ? norm(add(mul(tip, 0.8), mul(into, 0.42))) : norm(add(mul(tip, 0.35), mul(into, 0.9)));   // off a wall: mostly bounced straight back
+    // a hardened wedge deflects: most of the hit goes into throwing the wedge robot up and away, not into its insides
+    const onWedge = B && e.tagB === 'wedge';
+    let dir = B ? norm(add(mul(tip, 0.8), mul(into, 0.42))) : norm(add(mul(tip, 0.35), mul(into, 0.9)));   // off a wall: mostly bounced straight back
+    if (onWedge) dir = norm(add(dir, v3(0, 0.45, 0)));
     if (B) B.body.applyImpulse(mul(dir, J), e.p);
     // the blade's reaction reaches our chassis through the axle (the twist goes into slowing the blade)
     // (off a wall it is treated as a straight bounce: full wall-hit spin made spinners undrivable)
@@ -134,7 +141,8 @@ export class Match {
     W.dmg += Et * (B ? 0.0012 : 0.0005);
     A.deform.weaponHit(Et);             // every hit wears the belt / bearings a little, wall hits less
     if (B) {
-      B.damage(Et * 0.6, e.p, A);
+      B.damage(Et * (onWedge ? 0.15 : 0.6), e.p, A);
+      if (onWedge) B.log('deflect', 'WEDGE DEFLECTED THE WEAPON', 'info');
       B.lastHitBy = { r: A, t: this.t };
       A.stats.dealt += Et; A.stats.hits++; A.stats.best = Math.max(A.stats.best, Et);
       if (Et > 25) this.log(A, 'BIG HIT: ' + Math.round(Et) + ' J', 'hit');
@@ -184,6 +192,7 @@ export class Match {
   rules(dt) {
     if (this.state !== 'fight') return;
     for (const r of this.robots) {
+      if (r.pitted) continue;
       const B = r.body, c = r.count;
       if (!c.anchor) { c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }
       const moved = len(sub(B.pos, c.anchor)) > 0.05 || Math.abs(angWrap(yawOf(B.q) - c.yaw)) > 0.5;
@@ -241,7 +250,7 @@ export class Match {
   // ------------------------------------------------------------------ state for the renderer / network
   view() {
     return {
-      t: +this.t.toFixed(3), st: this.state, ft: +this.fightT.toFixed(2), tl: this.timeLimit, intro: this.intro,
+      t: +this.t.toFixed(3), st: this.state, ft: +this.fightT.toFixed(2), tl: this.timeLimit, intro: this.intro, ar: this.arena, hz: this.hz.view(),
       r: this.robots.map((r) => {
         const B = r.body;
         return {

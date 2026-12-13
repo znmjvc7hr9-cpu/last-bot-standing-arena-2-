@@ -74,6 +74,7 @@ export const DESIGNS = {
     armor: { front: 130, back: 70, left: 85, right: 85, top: 55, bottom: 40 },
     panels: { top: { mat: 'ti', t: 1.5 }, bottom: { mat: 'ti', t: 1.5 }, front: { mat: 'hardox', t: 2.5 }, back: { mat: 'ti', t: 2 }, left: { mat: 'ti', t: 2 }, right: { mat: 'ti', t: 2 } },
     frame: { mat: 'ti', name: 'TITANIUM FRAME', tough: 220, crackE: 40 },
+    innerTough: 1.9,                     // a pusher's insides sit in a stiff box on rubber mounts: hits shake them less
     parts: { battery: [-0.045, 0, 0], rx: [-0.01, 0, 0.025] },
     color: '#c9ced6',
   },
@@ -123,6 +124,7 @@ DESIGNS.scrapper = garage('doorstop', {
   armor: { front: 60, back: 36, left: 40, right: 40, top: 26, bottom: 22 },
   panels: { top: { mat: 'pla', t: 3 }, bottom: { mat: 'pla', t: 3 }, front: { mat: 'hardox', t: 2 }, back: { mat: 'pla', t: 3 }, left: { mat: 'pla', t: 4 }, right: { mat: 'pla', t: 4 } },
   frame: { mat: 'pla', name: 'PRINTED FRAME', tough: 80, crackE: 16 },
+  innerTough: 1.7,
   bits: [
     { id: 'skirtL', name: 'LEFT SKIRT', box: [0.1, 0.012, 0.004], c: [-0.015, -0.017, -0.066], mat: 'tpu', J: 7 },
     { id: 'skirtR', name: 'RIGHT SKIRT', box: [0.1, 0.012, 0.004], c: [-0.015, -0.017, 0.066], mat: 'tpu', J: 7 },
@@ -135,6 +137,17 @@ DESIGNS.scrapper = garage('doorstop', {
 });
 export const DESIGN_KEYS = Object.keys(DESIGNS);
 
-export const ARENA = { half: 1.2, wall: 0.6, roof: 0.8 };      // 2.4 x 2.4 m box, polycarbonate walls with a steel kick plate
+export const ARENA = { half: 1.2, wall: 0.6, roof: 0.8 };
+// Arenas: the same 2.4 m box, different hazards (hazards.js). saws: [x, z] slots; sawCycle s, sawUp = share of
+// the cycle a saw is up; hammer: at the wall z = side·A; pit: centre, half size, opens at fight time `at` s.
+export const ARENAS = {
+  box: { name: 'THE BOX', blurb: 'Steel floor, steel walls. Nothing but you and them.' },
+  ramps: { name: 'KICK RAMPS', blurb: '45° ramps along every wall: robots driven into them ride up and flip.', ramps: true },
+  saws: { name: 'SAW FLOOR', blurb: 'Four saws pop out of the floor every few seconds. Push them over one.', saws: [[-0.42, -0.5], [0.42, 0.5], [-0.42, 0.5], [0.42, -0.5]], sawCycle: 4.5, sawUp: 0.3 },
+  hammer: { name: 'THE HAMMER', blurb: 'A hammer at the far wall slams anything that stops under it. Two saws in front of it.', hammer: { side: -1 }, saws: [[-0.5, -0.45], [0.5, -0.45]], sawCycle: 5, sawUp: 0.3 },
+  pit: { name: 'THE PIT', blurb: 'The pit opens at 0:45. Push them in: it’s an instant knockout. Kick ramps all round.', pit: { x: 0.62, z: 0.62, h: 0.17, at: 45 }, ramps: true },
+  chaos: { name: 'CHAOS', blurb: 'Ramps, saws, the hammer and the pit (opens at 1:00). Good luck.', ramps: true, saws: [[-0.5, 0.55], [0.5, 0.0]], sawCycle: 4, sawUp: 0.3, hammer: { side: -1, x: -0.4 }, pit: { x: 0.62, z: 0.62, h: 0.16, at: 60 } },
+};
+export const ARENA_KEYS = Object.keys(ARENAS);      // 2.4 x 2.4 m box, polycarbonate walls with a steel kick plate
 export const FIGHT_TIME = 180;                                 // seconds; then the judges decide
 export const COUNT_OUT = 10;                                   // the one rule: 10 s unable to move under control = out

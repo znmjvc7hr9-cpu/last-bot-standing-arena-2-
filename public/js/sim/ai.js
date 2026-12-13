@@ -19,6 +19,34 @@ export class Bot {
     this.t = 0; this.next = 0; this.mode = 'hunt'; this.modeT = 0; this.stuckT = 0; this.flank = Math.random() < 0.5 ? 1 : -1;
     this.out = { thr: 0, turn: 0, weapon: false };
   }
+  hazards(tgt, dist) {
+    const B = this.me.body, F = this.foe.body, L = this.L, Z = this.m.hz.zones();
+    if (!Z.length) return tgt;
+    // a pusher (no spinning weapon) close to the foe drives it into the nearest live hazard
+    if (!this.me.weapon && L.care && dist < 0.6 && this.mode === 'hunt') {
+      let best = null, bd = 0.55;
+      for (const z of Z) { if (!z.live) continue; const d = Math.hypot(F.pos.x - z.x, F.pos.z - z.z); if (d < bd) { bd = d; best = z; } }
+      if (best) {
+        const dir = norm(v3(best.x - F.pos.x, 0, best.z - F.pos.z));
+        const behind = dot(norm(v3(B.pos.x - F.pos.x, 0, B.pos.z - F.pos.z)), dir) < -0.5;
+        tgt = behind ? add(F.pos, mul(dir, 0.3)) : add(F.pos, mul(dir, -0.2));
+      }
+    }
+    // stay out: careful bots avoid every live hazard, easy ones only the pit
+    for (const z of Z) {
+      if (!z.live || (!L.care && z.kind !== 'pit')) continue;
+      const c = v3(z.x, 0, z.z), r = z.r + 0.1;
+      if (len(sub(B.pos, c)) < r) return add(B.pos, mul(norm(sub(B.pos, c)), 0.4));      // inside: get out
+      // does the straight line to the target cross the zone? then go round it
+      const d = sub(tgt, B.pos), L2 = d.x * d.x + d.z * d.z || 1e-6, k = Math.max(0, Math.min(1, ((c.x - B.pos.x) * d.x + (c.z - B.pos.z) * d.z) / L2));
+      const p = add(B.pos, mul(d, k));
+      if (len(sub(p, c)) < r && len(sub(tgt, c)) > r * 0.6) {
+        const side = norm(sub(p, c)); const s2 = len(side) > 0.01 ? side : v3(-d.z, 0, d.x);
+        return add(c, mul(norm(s2), r + 0.12));
+      }
+    }
+    return tgt;
+  }
   update(dt) {
     this.t += dt;
     const inp = this.me.input;
@@ -64,6 +92,8 @@ export class Bot {
     if (this.mode === 'center' && this.modeT <= 0) this.mode = 'hunt';
     if (this.mode === 'center') tgt = v3(0, 0, 0);
 
+    // arena hazards: push the other robot into them, and keep out of them yourself
+    if (this.m.hz) tgt = this.hazards(tgt, dist);
     const to = sub(tgt, B.pos), err = angWrap(heading(to) - myH) + (Math.random() - 0.5) * L.wobble;
     let thr, turn;
     // pauses: easy bots stop and dither now and then
@@ -96,8 +126,9 @@ export class Bot {
     }
     // DOORSTOP: one lift when the foe sits on the wedge
     if (me.d.wedge) {
-      const ahead = dot(norm(sub(F.pos, B.pos)), fwdW) > 0.8;
-      if (ahead && dist < 0.2 && this.t > (this.liftT || 0)) { this.liftT = this.t + 0.9 + Math.random() * 0.5; if (Math.random() < L.flip) this.btn = !this.btn; }
+      const lp = B.toLocal(F.pos), up = me.up.y >= 0 ? 1 : 1;
+      const ahead = lp.x > 0.04 && lp.x < 0.27 && Math.abs(lp.z) < 0.13;      // the other robot is over the wedge
+      if (ahead && up && this.t > (this.liftT || 0)) { this.liftT = this.t + 0.9 + Math.random() * 0.5; if (Math.random() < L.flip) this.btn = !this.btn; }
       weapon = !!this.btn;
     }
     if (this.mode !== 'back' && this.mode !== 'center') thr *= L.thrMax;
