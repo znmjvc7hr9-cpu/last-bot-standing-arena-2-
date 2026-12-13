@@ -244,3 +244,22 @@ table.pick tr.on td{background:var(--y);color:#000;font-weight:700}
 .g-tut .box{width:min(460px,92vw);background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--y);padding:18px 20px}
 .g-tut .n{font:700 11px 'Chakra Petch',sans-serif;color:var(--mute);letter-spacing:2px}
 .g-tut p{font-size:14px;line-height:1.5}
+/* career */
+.panel.career{width:min(1180px,96vw)}
+.money{font:400 30px Anton,sans-serif;color:var(--y);letter-spacing:1px;margin-right:8px}
+.bracket{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 14px}
+.bcol h4{font:700 10px 'Chakra Petch',sans-serif;letter-spacing:2px;color:var(--mute);margin:0 0 6px}
+.bm{background:var(--panel2);border-left:3px solid var(--line);padding:6px 8px;margin-bottom:6px;font:700 11px 'Chakra Petch',sans-serif;letter-spacing:1px;display:flex;flex-direction:column;gap:2px}
+.bm i{font-style:normal;color:var(--mute);font-size:9px}
+.bm .you{color:var(--y)}
+.bm.champ{border-color:var(--y);font-size:14px}
+.tbd{color:var(--mute)}
+.rep label{display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--panel2);margin-bottom:4px;font-size:12px;cursor:pointer}
+.rep label span{flex:1}.rep label b{color:var(--y)}
+.rep label.must{border-left:3px solid var(--red)}
+.nextf{background:var(--panel2);border-left:4px solid var(--blue);padding:10px 12px}
+.nextf .nm{font:400 26px Anton,sans-serif;letter-spacing:1px}
+.nextf .sub{font:700 11px 'Chakra Petch',sans-serif;letter-spacing:1.5px;color:var(--mute);margin-top:3px}
+.slog div{font-size:12px;margin-bottom:3px}.slog .w{color:#2bd47d}.slog .l{color:#ff6b6b}
+.g-money{background:var(--panel2);border-left:4px solid var(--y);padding:8px 10px;font:700 12px 'Chakra Petch',sans-serif;letter-spacing:1px;margin-bottom:8px}
+.g-money b{color:var(--y)}.g-money b.no{color:var(--red)}.g-money small{display:block;color:var(--mute);font-weight:500;letter-spacing:.3px;margin-top:3px}

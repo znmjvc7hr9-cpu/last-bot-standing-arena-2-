@@ -9,6 +9,8 @@ import * as input from './game/input.js';
 import { Net, SnapBuffer, newCode } from './game/net.js';
 import * as GR from './sim/garage.js';
 import { Recorder, ReplayPlayer, recordCanvas } from './game/replay.js';
+import * as CA from './sim/career.js';
+import * as WR from './sim/wear.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const ui = $('#ui');
@@ -53,7 +55,8 @@ function startMatch(setup) {
   // setup: { robots:[k,k], names:[a,b], ctrl:['p1'|'solo'|'p2'|'bot'|'net'], level, seed, you:[idx] }
   G.setup = setup;
   G.match = new Match({ robots: setup.robots, names: setup.names, seed: setup.seed || (Math.random() * 1e9) | 0, intro: setup.intro ?? 3, arena: setup.arena || 'box' });
-  G.ctrl = setup.ctrl; G.you = setup.you || []; G.names = setup.names;
+  G.ctrl = setup.ctrl; G.you = setup.you || []; G.names = setup.names; G.careerFight = !!setup.career;
+  if (setup.wear) WR.applyWear(G.match.robots[0], setup.wear);
   G.bots = setup.ctrl.map((c, i) => (c === 'bot' ? new Bot(G.match, i, setup.level || 'normal') : null));
   G.acc = 0; G.slow = 0; G.paused = false; G.overShown = false; G.lastIntro = -1; G.buf = null;
   G.rec = G.mode === 'demo' ? null : new Recorder(); stopReplay();
@@ -173,6 +176,7 @@ function home() {
         <button class="btn y big" data-go="bot">FIGHT A BOT <small>1 PLAYER</small></button>
         <button class="btn red" data-go="duo">2 PLAYERS <small>ONE KEYBOARD</small></button>
         <button class="btn blue" data-go="online">ONLINE <small>WITH A FRIEND</small></button>
+        <button class="btn y" data-go="career">CAREER <small>THE TOURNAMENT</small></button>
         <button class="btn ghost" data-go="garage">GARAGE <small>BUILD YOUR OWN</small></button>
         <button class="btn ghost" data-go="how">HOW IT WORKS</button>
       </div>
@@ -180,7 +184,7 @@ function home() {
     </div>
     <div class="corner"><button class="btn ghost sm" data-fs>FULL SCREEN (F)</button><button class="btn ghost sm" data-q>GRAPHICS: ${view3d.quality.toUpperCase()}</button><button class="btn ghost sm" data-s>SOUND: ${sound.on ? 'ON' : 'OFF'}</button></div>`, 'left');
   el.querySelector('[data-fs]').onclick = toggleFull;
-  el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ({ bot: pickBot, duo: pickDuo, online, how, garage: () => garage(0) })[b.dataset.go]()));
+  el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ({ bot: pickBot, duo: pickDuo, online, how, career, garage: () => garage(0) })[b.dataset.go]()));
   el.querySelector('[data-q]').onclick = (e) => { const q = view3d.quality === 'high' ? 'low' : 'high'; view3d.setQuality(q); store.set('quality', q); e.target.textContent = 'GRAPHICS: ' + q.toUpperCase(); store.set('qualityPicked', true); };
   el.querySelector('[data-s]').onclick = (e) => { sound.setOn(!sound.on); store.set('sound', sound.on); e.target.textContent = 'SOUND: ' + (sound.on ? 'ON' : 'OFF'); };
 }
@@ -263,8 +267,9 @@ const GTUT = [
   ['INSIDE: PARTS AND WIRES', 'In the INSIDE tab drag the battery and the boards where you want them, and drag the round handles to route the wires. Heavy parts move the balance; a wire close to a panel can be cut by a dent; a part close to the edge gets hit first.'],
   ['CHECKLIST', 'The checklist shows what your robot still needs. When it’s green: SAVE + TEST FIGHT.'],
 ];
-function garage(slot, tab) {
-  const all = slots(); let b = GR.clone(all[slot]); GR.autoPlace(b);
+function garage(slot, tab, opt) {
+  const all = slots(); let b = GR.clone(opt ? opt.build : all[slot]); GR.autoPlace(b);
+  const usd0 = opt ? GR.analyze(opt.build).usd : 0;
   let curTab = tab || store.get('garageTab', 'parts'), sel = 'battery', help = {};
   const P = GR.PARTS;
   const chips = (key, opts, cur) => `<div class="row g-row" data-opt="${key}">${opts.map(([k, t]) => `<button class="chip ${String(k) === String(cur) ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
@@ -340,19 +345,20 @@ function garage(slot, tab) {
     const spin = b.layout !== 'wedge';
     const st = [['TOP SPEED', a.speed / 3, a.speed.toFixed(2) + ' m/s'], ['PUSH', a.push / 6, a.push.toFixed(1) + ' N'], ['WEAPON', a.wpnE / 110, spin ? Math.round(a.wpnE) + ' J' : 'FLIPPER'], ['SPIN-UP', spin ? 1 - Math.min(1, a.spin / 3.5) : 0, spin ? a.spin.toFixed(1) + ' s' : '—'], ['ARMOR', a.armorJ / 600, a.armorJ + ' J'], ['BATTERY', a.minutes / 8, a.minutes.toFixed(1) + ' min']];
     const nOk = a.checks.filter((c) => c.ok).length;
-    return `<h3>WEIGHT</h3>${bar(a.g, GR.MAX_G, 'g', a.g > GR.MAX_G)}<h3>PARTS BUDGET</h3>${bar(a.usd, GR.BUDGET, '$', a.usd > GR.BUDGET)}
+    const cost = opt ? Math.max(0, a.usd - usd0) : 0;
+    return `${opt ? `<div class="g-money">CAREER MONEY <b>$${opt.money}</b> · THESE CHANGES COST <b class="${cost > opt.money ? 'no' : ''}">$${cost}</b><small>New parts cost the difference in price; parts you take out are not refunded.</small></div>` : ''}<h3>WEIGHT</h3>${bar(a.g, GR.MAX_G, 'g', a.g > GR.MAX_G)}<h3>PARTS BUDGET</h3>${bar(a.usd, GR.BUDGET, '$', a.usd > GR.BUDGET)}
       <div class="g-stats">${st.map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.max(0, Math.min(1, f)) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</div>
       <div class="g-cl ${nOk === a.checks.length ? 'all' : ''}" data-gotab="guide">CHECKLIST ${nOk}/${a.checks.length}${a.checks.filter((c) => !c.ok).slice(0, 3).map((c) => `<div>✗ ${c.t}</div>`).join('')}</div>
       <div class="g-warn">${a.warnings.map((w) => `<div class="${w.lvl}">${w.t}</div>`).join('') || '<div class="ok">READY TO FIGHT</div>'}</div>
       <details class="g-bill"><summary>PARTS LIST</summary>${a.lines.map((l) => `<div><span>${l.name}</span><b>${Math.round(l.g)} g · $${Math.round(l.usd)}</b></div>`).join('')}</details>
-      <div class="row" style="margin-top:14px;gap:8px"><button class="btn ghost sm" data-reset>RESET TO STOCK</button><button class="btn y" data-save ${a.ok ? '' : 'disabled'}>SAVE</button><button class="btn red" data-test ${a.ok ? '' : 'disabled'}>SAVE + TEST FIGHT</button></div>`;
+      <div class="row" style="margin-top:14px;gap:8px"><button class="btn ghost sm" data-reset>RESET TO STOCK</button><button class="btn y" data-save ${a.ok ? '' : 'disabled'}>${opt ? 'BUY + SAVE' : 'SAVE'}</button>${opt ? '' : `<button class="btn red" data-test ${a.ok ? '' : 'disabled'}>SAVE + TEST FIGHT</button>`}</div>`;
   };
   const save = () => { const s2 = slots(); s2[slot] = { ...GR.clone(b), name: (b.name || SLOT_NAMES[slot]).toUpperCase() }; store.set('garage', s2); registerSlots(); };
   const bindSide = () => {
     const sd = el.querySelector('.g-side');
     sd.querySelector('[data-reset]').onclick = () => { b = { ...GR.stock(b.layout), name: b.name }; draw(); };
-    sd.querySelector('[data-save]').onclick = () => { if (!GR.analyze(b).ok) return; save(); hud.toast('SAVED'); garage(slot, curTab); };
-    sd.querySelector('[data-test]').onclick = () => {
+    sd.querySelector('[data-save]').onclick = () => { const an = GR.analyze(b); if (!an.ok) return; if (opt) { opt.save({ ...GR.clone(b), name: (b.name || 'MY ROBOT').toUpperCase() }, Math.max(0, an.usd - usd0)); return; } save(); hud.toast('SAVED'); garage(slot, curTab); };
+    const tb = sd.querySelector('[data-test]'); if (tb) tb.onclick = () => {
       if (!GR.analyze(b).ok) return; save(); const k = 'my' + slot; store.set('robot', k);
       G.mode = 'bot'; closeUi(); startMatch({ robots: [k, 'thumper'], names: ['YOU', 'TARGET · THUMPER'], ctrl: ['solo', 'bot'], level: 'dummy', you: [0] });
     };
@@ -389,15 +395,16 @@ function garage(slot, tab) {
     a = GR.analyze(b);
     const sc = el ? (el.querySelector('.g-main') || {}).scrollTop || 0 : 0;
     el = screen(`<div class="panel garage"><div class="spread"><h2>GARAGE · <span>BUILD YOUR OWN</span></h2><div class="row" style="gap:8px"><button class="btn ghost sm" data-tut>? HOW TO BUILD</button><button class="btn ghost sm" data-back>← BACK</button></div></div>
-      <div class="row" data-slot>${all.map((x, i) => `<button class="chip ${i === slot ? 'on' : ''}" data-k="${i}">SLOT ${i + 1} · ${(x.name || '').toUpperCase()}</button>`).join('')}</div>
+      ${opt ? '<p class="g-note">CAREER: you are changing your tournament robot.</p>' : `<div class="row" data-slot>${all.map((x, i) => `<button class="chip ${i === slot ? 'on' : ''}" data-k="${i}">SLOT ${i + 1} · ${(x.name || '').toUpperCase()}</button>`).join('')}</div>`}
       <div class="g-grid"><div><div class="g-tabs">${[['parts', 'PARTS'], ['inside', 'INSIDE: LAYOUT + WIRING'], ['guide', 'GUIDE + CHECKLIST']].map(([k, t]) => `<button class="chip ${k === curTab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
         <div class="g-main">${curTab === 'parts' ? partsTab() : curTab === 'inside' ? insideTab(a) : guideTab(a)}</div></div>
       <div class="g-side">${sideHtml()}</div></div></div>`);
     el.querySelector('.g-main').scrollTop = sc;
-    el.querySelector('[data-back]').onclick = home;
+    el.querySelector('[data-back]').onclick = opt ? opt.back : home;
     el.querySelectorAll('[data-tut]').forEach((x) => (x.onclick = () => tutorial(0)));
     el.querySelectorAll('[data-slot] [data-k]').forEach((x) => (x.onclick = () => garage(+x.dataset.k, curTab)));
     el.querySelectorAll('[data-tab]').forEach((x) => (x.onclick = () => { curTab = x.dataset.tab; el.querySelector('.g-main').scrollTop = 0; draw(); }));
+    if (opt) { const r2 = el.querySelector('[data-opt="layout"]'); if (r2) r2.insertAdjacentHTML('afterend', '<p class="g-note">Changing the frame builds a fresh robot (no damage), at the price difference.</p>'); }
     el.querySelectorAll('[data-help]').forEach((x) => (x.onclick = () => { help[x.dataset.help] = !help[x.dataset.help]; draw(); }));
     const nm = el.querySelector('[data-nm]'); if (nm) nm.oninput = (e) => (b.name = e.target.value.toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 12));
     el.querySelectorAll('[data-opt]').forEach((row) => row.querySelectorAll('[data-k]').forEach((x) => (x.onclick = () => {
@@ -434,6 +441,127 @@ function garage(slot, tab) {
   };
   draw();
   if (!store.get('garageTut', false)) tutorial(0);
+}
+
+// ---------------------------------------------------------------- CAREER: tournament with repairs
+function careerGet() { const c = store.get('career', null); return c && c.v === 1 ? c : null; }
+function careerSet(c) { store.set('career', c); }
+function careerReg(c) { CA.registerField(c); if (c.build) { const d = GR.register('cr', c.build); d.name = (c.build.name || 'MY ROBOT').toUpperCase(); } }
+function careerPrices(c) {
+  if (!c.build) return {};
+  const L = GR.bill(GR.autoPlace(GR.clone(c.build))), find = (re) => { const l = L.find((x) => re.test(x.name)); return l ? l.usd : undefined; };
+  const panels = {}; for (const f of ['top', 'bottom', 'front', 'back', 'left', 'right']) { const l = L.find((x) => x.name.startsWith(f.toUpperCase() + ' ARMOR')); if (l) panels[f] = Math.max(3, l.usd + 3); }
+  return { motor: find(/ MOTOR: /), battery: find(/LIPO/), wmotor: find(/OUTRUNNER/), weapon: find(/ BAR | DRUM /), panels };
+}
+function career() {
+  const c = careerGet();
+  if (!c) return careerNew();
+  careerReg(c);
+  if (!c.alive) return careerEnd(c);
+  pitStop(c);
+}
+function careerNew() {
+  let me = isOk(store.get('robot', 'fang')) ? store.get('robot', 'fang') : 'fang', lvl = 'normal';
+  const el = screen(`<div class="panel"><div class="spread"><h2>CAREER · <span>THE TOURNAMENT</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
+    <p>Eight robots, three knockout rounds: quarter-final, semi-final, final. <b>Your robot keeps its damage between fights.</b> Prize money pays for repairs and for better parts in the garage. Lose once and the season is over.</p>
+    <h3>YOUR ROBOT</h3><div data-me>${cardSets((k) => (k === me ? 'on' : ''))}</div>
+    <h3>OPPONENTS</h3><div class="row" data-lvl>${[['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']].map(([k, t]) => `<button class="chip ${k === lvl ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>
+    <p class="g-note">You start with $${CA.START_MONEY}. Wins pay $${CA.PRIZE.win.join(' / $')} (+$${CA.PRIZE.ko} for a knockout), a loss pays $${CA.PRIZE.lose}.</p>
+    <div class="row end" style="margin-top:18px"><button class="btn y big" data-go>START THE SEASON</button></div></div>`);
+  el.querySelectorAll('[data-me] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-me] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); me = b.dataset.k; }));
+  el.querySelectorAll('[data-lvl] [data-k]').forEach((b) => (b.onclick = () => { el.querySelectorAll('[data-lvl] [data-k]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); lvl = b.dataset.k; }));
+  el.querySelector('[data-back]').onclick = home;
+  el.querySelector('[data-go]').onclick = () => {
+    const bld = buildOf(me), c = CA.newCareer(bld ? 'cr' : me, lvl);
+    if (bld) c.build = GR.clone(bld);
+    careerSet(c); career();
+  };
+}
+function bracketHtml(c) {
+  const R = [c.order, ...c.rounds], nm = (i) => `<span class="${i === 0 ? 'you' : ''}">${c.field[i].name}</span>`;
+  const cols = [0, 1, 2, 3].map((r) => {
+    const ids = R[r]; if (!ids) return `<div class="bcol"><h4>${['QUARTER-FINALS', 'SEMI-FINALS', 'FINAL', 'CHAMPION'][r]}</h4><div class="tbd">…</div></div>`;
+    const out = []; if (r === 3) out.push(`<div class="bm champ">${nm(ids[0])}</div>`); else for (let i = 0; i < ids.length; i += 2) out.push(`<div class="bm">${nm(ids[i])}<i>vs</i>${nm(ids[i + 1])}</div>`);
+    return `<div class="bcol"><h4>${['QUARTER-FINALS', 'SEMI-FINALS', 'FINAL', 'CHAMPION'][r]}</h4>${out.join('')}</div>`;
+  });
+  return `<div class="bracket">${cols.join('')}</div>`;
+}
+function pitStop(c) {
+  hud.root.classList.add('hidden'); input.setEnabled(false); sound.stopRobots();
+  const d = DESIGNS[c.robot], opp = CA.opponent(c), ar = CA.arenaFor(c), lvl = CA.botLevel(c);
+  const list = c.wear ? WR.repairList(d, c.wear, careerPrices(c)) : [];
+  const sel = new Set(list.filter((r) => r.must).map((r) => r.id));
+  const draw = () => {
+    const cost = list.filter((r) => sel.has(r.id)).reduce((s, r) => s + r.cost, 0);
+    const el = screen(`<div class="panel career"><div class="spread"><h2>PIT STOP · <span>SEASON ${c.season}</span></h2><div class="row" style="gap:8px"><span class="money">$${c.money}</span><button class="btn ghost sm" data-menu>MENU</button></div></div>
+      ${bracketHtml(c)}
+      <div class="g-grid"><div>
+        <h3>YOUR ROBOT · ${d.name}</h3>
+        ${list.length ? `<p class="g-note">Tick what you want fixed. Whatever you don’t fix goes into the next fight as it is.</p><div class="rep">${list.map((r) => `<label class="${r.must ? 'must' : ''}"><input type="checkbox" data-r="${r.id}" ${sel.has(r.id) ? 'checked' : ''} ${r.must ? 'disabled' : ''}> <span>${r.name}</span><b>$${r.cost}</b></label>`).join('')}</div>
+          <div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost sm" data-all>SELECT ALL ($${list.reduce((s, r) => s + r.cost, 0)})</button><button class="btn y sm" data-fix ${cost ? '' : 'disabled'}>REPAIR SELECTED · $${cost}</button></div>` : '<p class="g-note">Nothing to fix: the robot is as good as new.</p>'}
+        ${c.build ? '<div class="row" style="margin-top:12px"><button class="btn ghost" data-gar>UPGRADE IN THE GARAGE</button></div>' : ''}
+      </div><div class="g-side">
+        <h3>NEXT: ${CA.ROUND_NAMES[c.round]}</h3>
+        <div class="nextf"><div class="nm">${opp.name}</div><div class="sub">${DESIGNS[opp.key].weaponName} · ${opp.build ? 'GARAGE BUILD' : 'FACTORY ' + DESIGNS[opp.key].name} · DRIVER: ${lvl.toUpperCase()}</div><div class="sub">ARENA: ${ARENAS[ar].name}</div></div>
+        <p class="g-note">Win: $${CA.PRIZE.win[c.round]} (+$${CA.PRIZE.ko} for a KO). Lose: $${CA.PRIZE.lose} and the season is over.</p>
+        ${list.some((r) => r.must && !sel.has(r.id)) ? '' : ''}
+        <div class="row end" style="margin-top:14px"><button class="btn y big" data-go>FIGHT</button></div>
+        ${c.log.length ? `<h3>THIS SEASON</h3><div class="slog">${c.log.map((l) => `<div>${CA.ROUND_NAMES[l.round]} vs ${l.opp}: <b class="${l.won ? 'w' : 'l'}">${l.won ? 'WON' : 'LOST'}${l.ko ? ' BY KO' : ''}</b> +$${l.prize}</div>`).join('')}</div>` : ''}
+        <button class="btn ghost sm" data-quit style="margin-top:14px">ABANDON THE CAREER</button>
+      </div></div></div>`);
+    el.querySelector('[data-menu]').onclick = home;
+    el.querySelectorAll('[data-r]').forEach((x) => (x.onchange = () => { if (x.checked) sel.add(x.dataset.r); else sel.delete(x.dataset.r); draw(); }));
+    const all = el.querySelector('[data-all]'); if (all) all.onclick = () => { list.forEach((r) => sel.add(r.id)); draw(); };
+    const fix = el.querySelector('[data-fix]');
+    if (fix) fix.onclick = () => {
+      const items = list.filter((r) => sel.has(r.id)), sum = items.reduce((s, r) => s + r.cost, 0);
+      if (sum > c.money && !items.every((r) => r.must)) { hud.toast('NOT ENOUGH MONEY'); return; }
+      c.money -= sum; for (const r of items) r.fix(c.wear); careerSet(c); hud.toast('REPAIRED · −$' + sum); pitStop(c);
+    };
+    const gar = el.querySelector('[data-gar]');
+    if (gar) gar.onclick = () => garage(0, 'parts', {
+      build: c.build, money: c.money,
+      back: () => pitStop(c),
+      save: (nb, cost) => {
+        if (cost > c.money) { hud.toast('NOT ENOUGH MONEY'); return false; }
+        if (nb.layout !== c.build.layout) c.wear = null;      // a new frame: a fresh robot
+        c.money -= cost; c.build = GR.clone(nb); careerSet(c); careerReg(c); hud.toast(cost ? 'BOUGHT · −$' + cost : 'SAVED'); pitStop(c); return true;
+      },
+    });
+    el.querySelector('[data-quit]').onclick = () => { if (confirmQuit(el)) { store.set('career', null); home(); } };
+    el.querySelector('[data-go]').onclick = () => {
+      // repairs the robot can't fight without are paid for automatically (on credit if need be)
+      const must = list.filter((r) => r.must && !sel.has(r.id));
+      if (must.length) { const s = must.reduce((t, r) => t + r.cost, 0); c.money -= s; for (const r of must) r.fix(c.wear); hud.toast('MUST-FIX REPAIRS · −$' + s); }
+      careerSet(c);
+      G.mode = 'bot'; closeUi();
+      startMatch({ robots: [c.robot, opp.key], names: ['YOU', opp.name], ctrl: ['solo', 'bot'], level: lvl, you: [0], arena: ar, wear: c.wear, career: true });
+    };
+  };
+  draw();
+}
+function confirmQuit(el) { const b = el.querySelector('[data-quit]'); if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = 'SURE? PRESS AGAIN: THE SEASON IS LOST'; return false; }
+function careerAfter(r) {
+  const c = careerGet(); if (!c || !G.match) return home();
+  const won = r.winner === 0, ko = r.how === 'ko';
+  c.wear = WR.wearOf(G.match.robots[0]);
+  const prize = CA.finishRound(c, won, ko);
+  careerSet(c);
+  hud.toast((won ? 'WON · +$' : 'PRIZE · +$') + prize);
+  if (!c.alive) careerEnd(c); else pitStop(c);
+}
+function careerEnd(c) {
+  hud.root.classList.add('hidden'); input.setEnabled(false); sound.stopRobots();
+  const last = c.log[c.log.length - 1];
+  const el = screen(`<div class="panel career"><div class="win" style="color:${c.champion ? 'var(--y)' : 'var(--text)'}">${c.champion ? 'CHAMPION' : 'KNOCKED OUT'}</div>
+    <p>${c.champion ? `You won season ${c.season}.` : `Out in the ${CA.ROUND_NAMES[last.round].toLowerCase()} against ${last.opp}.`} Money: <b>$${c.money}</b>. Your robot keeps its damage into the next season: fix it in the pit stop.</p>
+    ${bracketHtml(c)}
+    <div class="row end" style="margin-top:16px;gap:8px"><button class="btn ghost" data-menu>MENU</button><button class="btn y" data-next>NEXT SEASON</button></div></div>`);
+  el.querySelector('[data-menu]').onclick = home;
+  el.querySelector('[data-next]').onclick = () => {
+    const n = CA.newCareer(c.robot, c.level, (Math.random() * 1e9) | 0, c.season + 1, c.money);
+    n.build = c.build; n.wear = c.wear; careerSet(n); career();
+  };
 }
 
 function how() {
@@ -590,14 +718,15 @@ function showResult(r) {
     <h3>WHAT HAPPENED</h3><p>${(G.match ? G.match.logs : []).filter((l) => l.level === 'bad').slice(-5).map((l) => `<b style="color:${l.r ? 'var(--blue)' : 'var(--red)'}">${names[l.r] || ''}</b> ${l.text}`).join('<br>') || 'Clean fight.'}</p>
     <div class="row" style="margin-top:14px;gap:8px">${G.rec && G.rec.bestClip ? `<button class="btn ghost sm" data-rp="best">▶ BIGGEST HIT (${Math.round(G.rec.bestClip.E)} J)</button>` : ''}${G.rec && G.rec.finish ? '<button class="btn ghost sm" data-rp="finish">▶ THE FINISH</button>' : ''}${G.rec && (G.rec.bestClip || G.rec.finish) ? '<button class="btn ghost sm" data-rp="save">⬇ SAVE CLIP AS VIDEO</button>' : ''}
       <label class="tag chk"><input type="checkbox" data-auto ${store.get('autoReplay', true) ? 'checked' : ''}> REPLAY THE BIGGEST HIT AFTER EVERY FIGHT</label></div>
-    <div class="row end" style="margin-top:16px"><button class="btn ghost" data-menu>MENU</button>${G.mode === 'guest' ? '<button class="btn y" data-again>ASK FOR REMATCH</button>' : '<button class="btn y" data-again>REMATCH</button>'}</div></div>`);
-  el.querySelector('[data-menu]').onclick = () => { if (G.net) { G.net.close(); G.net = null; } home(); };
+    <div class="row end" style="margin-top:16px">${G.careerFight ? '<button class="btn y" data-career>CONTINUE TO THE PIT STOP</button>' : `<button class="btn ghost" data-menu>MENU</button>${G.mode === 'guest' ? '<button class="btn y" data-again>ASK FOR REMATCH</button>' : '<button class="btn y" data-again>REMATCH</button>'}`}</div></div>`);
+  if (G.careerFight) { el.querySelector('[data-career]').onclick = () => { G.careerFight = false; careerAfter(r); }; }
+  const mb = el.querySelector('[data-menu]'); if (mb) mb.onclick = () => { if (G.net) { G.net.close(); G.net = null; } home(); };
   el.querySelector('[data-auto]').onchange = (ev) => store.set('autoReplay', ev.target.checked);
   el.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => {
     const c = b.dataset.rp === 'finish' ? G.rec.finish : b.dataset.rp === 'best' ? G.rec.bestClip : G.rec.bestClip || G.rec.finish;
     playClip(c, () => showResult(r), b.dataset.rp === 'save');
   }));
-  el.querySelector('[data-again]').onclick = () => {
+  const ag = el.querySelector('[data-again]'); if (ag) ag.onclick = () => {
     if (G.mode === 'host') { G.hostStart && G.hostStart(); }
     else if (G.mode === 'guest') { G.net && G.net.send({ k: 'rematch' }, true); el.querySelector('[data-again]').textContent = 'WAITING FOR HOST…'; }
     else { closeUi(); startMatch(G.setup); }
