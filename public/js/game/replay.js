@@ -137,7 +137,9 @@ export class ReplayPlayer {
 // record the canvas while a clip plays; resolves with a Blob (or null if the browser can't)
 export function recordCanvas(canvas) {
   if (!canvas.captureStream || typeof MediaRecorder === 'undefined') return null;
-  const types = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+  // MP4 (H.264) first: plays everywhere (phones, Telegram, Instagram, Windows). Chrome/Brave/Edge 126+ and Safari
+  // record it directly; older browsers fall back to WebM
+  const types = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   const type = types.find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
   if (!type) return null;
   const stream = canvas.captureStream(30), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6e6 }), parts = [];
