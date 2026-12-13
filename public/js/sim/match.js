@@ -5,6 +5,7 @@ import { World, Body, boxInertia } from './physics.js';
 import { Robot } from './robot.js';
 import { ARENA, ARENAS, FIGHT_TIME, COUNT_OUT } from './designs.js';
 import { Hazards } from './hazards.js';
+const r4 = (x) => Math.round(x * 1e4) / 1e4, r3 = (x) => Math.round(x * 1e3) / 1e3;   // smaller snapshots for the network
 
 export const DT = 1 / 240;
 
@@ -31,7 +32,7 @@ export class Match {
     });
     this.t = 0; this.fightT = 0; this.state = 'intro'; this.intro = o.intro ?? 3;
     this.timeLimit = o.timeLimit ?? FIGHT_TIME;
-    this.logs = []; this.fx = []; this.debrisList = [];
+    this.logs = []; this.fx = []; this.debrisList = []; this.chips = [];
     this.cool = new Map();
     this.result = null;
     this.tick = 0;
@@ -188,6 +189,22 @@ export class Match {
     this.fx.push({ k: 'detach', r: robot.idx, kind, id });
   }
 
+  // a small shard of printed plastic: flies off, lands, lies on the floor (robots drive through it); the oldest
+  // ones are swept away so there are never more than 48
+  chip(robot, face, p, size) {
+    const B = robot.body, sz = [size * (0.8 + this.rand() * 0.8), Math.max(0.0015, size * 0.35), size * (0.6 + this.rand() * 0.8)];
+    const h = v3(sz[0] / 2, sz[1] / 2, sz[2] / 2), mass = 0.0004;
+    const d = new Body({ kind: 'debris', mass, inertia: boxInertia(mass, sz[0], sz[1], sz[2]), pos: { ...p }, q: B.q, shapes: [{ type: 'box', tag: 'debris', h, mu: 0.5, e: 0.3 }], linDamp: 0.3, angDamp: 0.6 });
+    const out = norm(v3(p.x - B.pos.x + (this.rand() - 0.5) * 0.02, 0, p.z - B.pos.z + (this.rand() - 0.5) * 0.02));
+    d.v = add(mul(B.v, 0.5), add(mul(out, 0.8 + this.rand() * 2.2), v3((this.rand() - 0.5) * 1.4, 0.6 + this.rand() * 1.8, (this.rand() - 0.5) * 1.4)));
+    d.pos = add(p, mul(out, 0.012)); d.pos.y = Math.max(d.pos.y, 0.015);
+    d.w = v3((this.rand() - 0.5) * 80, (this.rand() - 0.5) * 80, (this.rand() - 0.5) * 80);
+    d.ghost = Infinity;                    // too light to matter to a robot
+    this.world.add(d);
+    this.chips.push({ id: d.id, kind: 'chip', body: d, team: robot.idx, face, size: sz });
+    if (this.chips.length > 48) { const o = this.chips.shift(); this.world.remove(o.body); }
+  }
+
   // ------------------------------------------------------------------ rules: 10-second count, time, judges
   rules(dt) {
     if (this.state !== 'fight') return;
@@ -261,7 +278,7 @@ export class Match {
           sm: +r.smoke.toFixed(2), fi: r.fire, tm: r.telemetry(), cmd: [+r.cmd.L.toFixed(2), +r.cmd.R.toFixed(2)],
         };
       }),
-      d: this.debrisList.map((d) => ({ id: d.id, k: d.kind, tm: d.team, f: d.face, s: d.size, p: [d.body.pos.x, d.body.pos.y, d.body.pos.z], q: [d.body.q.x, d.body.q.y, d.body.q.z, d.body.q.w] })),
+      d: this.debrisList.concat(this.chips).map((d) => ({ id: d.id, k: d.kind, tm: d.team, f: d.face, s: d.size, p: [r4(d.body.pos.x), r4(d.body.pos.y), r4(d.body.pos.z)], q: [r3(d.body.q.x), r3(d.body.q.y), r3(d.body.q.z), r3(d.body.q.w)] })),
       res: this.result,
     };
   }

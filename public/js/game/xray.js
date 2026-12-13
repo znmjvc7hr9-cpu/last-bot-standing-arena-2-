@@ -87,10 +87,13 @@ export class Xray {
     m.g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...n));
   }
   update(view, dt) {
+    this.t = (this.t || 0) + dt;
     view.r.forEach((s, i) => {
       const S = this.slots[i]; if (!S || !s.tm) return;
       const tm = s.tm, P = S.P;
       // states -> 0 ok, 1 warn, 2 bad, 3 gone
+      // ok parts are faint, damaged ones clearly yellow, broken ones solid red and pulsing, torn-off ones a flashing red outline
+      const pulse = 0.65 + 0.35 * Math.sin(this.t * 7);
       const set = (p, lvl) => {
         if (!p) return;
         if (lvl > p.level && p.level < 3) p.flash = 1.2;
@@ -99,13 +102,17 @@ export class Xray {
         const col = new THREE.Color(lvl >= 2 ? C.bad : lvl === 1 ? C.warn : C.ok);
         if (p.flash > 0) col.lerp(new THREE.Color(C.flash), Math.abs(Math.sin(p.flash * 12)) * 0.8);
         p.mesh.material.color.copy(col); p.edges.material.color.copy(col);
-        p.mesh.material.opacity = lvl === 3 ? 0 : (p.mesh.material.userData.base ??= p.mesh.material.opacity) * (p.flash > 0 ? 2.2 : 1);
-        p.edges.material.opacity = lvl === 3 ? 0.25 : 0.85;
+        const base = (p.mesh.material.userData.base ??= p.mesh.material.opacity);
+        const mo = lvl === 3 ? 0 : lvl === 2 ? Math.max(0.55, base * 3) * pulse : lvl === 1 ? Math.max(0.3, base * 2) : base * 0.6;
+        p.mesh.material.opacity = Math.min(1, mo * (p.flash > 0 ? 1.8 : 1));
+        p.edges.material.opacity = lvl === 3 ? 0.35 + 0.45 * pulse : lvl === 2 ? 1 : lvl === 1 ? 0.95 : 0.3;
+        p.edges.material.linewidth = 1;
       };
       for (const f in P.faces) { const a = tm.a[f]; set(P.faces[f], a < 0 ? 3 : a < 0.35 ? 2 : a < 0.7 ? 1 : 0); }
       tm.m.forEach((m, k) => {
         set(P.motors[k], m[1] === 2 ? 2 : m[1] === 1 || m[0] > 110 ? 1 : 0);
-        set(P.wheels[k], !m[2] ? 3 : m[4] === 2 ? 2 : m[4] === 1 ? 1 : 0);
+        // a wheel whose motor is dead can't drive: show the wheel red too
+        set(P.wheels[k], !m[2] ? 3 : m[4] === 2 || m[1] === 2 ? 2 : m[4] === 1 || m[1] === 1 ? 1 : 0);
       });
       set(P.bat, tm.bs !== 'ok' ? 2 : tm.bd > 0.35 || tm.bT > 70 ? 1 : 0);
       set(P.rx, tm.rx === 2 ? 2 : tm.rx === 1 ? 1 : 0);

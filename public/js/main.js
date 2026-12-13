@@ -336,7 +336,7 @@ function garage(slot, tab, opt) {
   };
   const insideTab = (a) => `<div class="g-inside">${layoutSvg(a)}<div class="g-legend">
       <p><b>DRAG</b> the battery and the boards. <b>DOUBLE-CLICK</b> one to turn it 90°. Drag the <b>round handles</b> to route the wires.</p>
-      <p><span class="lg l-power"></span>POWER <span class="lg l-motor"></span>MOTORS <span class="lg l-signal"></span>SIGNAL <span class="lg l-antenna"></span>ANTENNA <span class="lg l-risk"></span>CLOSE TO A PANEL</p>
+      <p><span class="lgs l-power"></span>POWER <span class="lgs l-motor"></span>MOTORS <span class="lgs l-signal"></span>SIGNAL <span class="lgs l-antenna"></span>ANTENNA <span class="lgs l-risk"></span>CLOSE TO A PANEL</p>
       <p>⊕ = CENTRE OF MASS${b.layout === 'bar' ? ' · the line is the wheel axle: keep ⊕ just in front of it' : ''}. A dent pushes panels in by up to ~18 mm: what sits close to a panel gets crushed or cut first.</p>
       <div class="row" style="gap:6px"><button class="btn ghost sm" data-rot>TURN ${GR.COMP_NAMES[sel]} 90°</button><button class="btn ghost sm" data-unroute>STRAIGHTEN ALL WIRES</button><button class="btn ghost sm" data-autoplace>DEFAULT LAYOUT</button></div></div></div>`;
   const guideTab = (a) => `<h3>WHAT A ${GR.LAYOUTS[b.layout].short} NEEDS</h3><ul class="g-guide">${GR.LAYOUTS[b.layout].guide.map((t) => `<li>${t}</li>`).join('')}</ul>

@@ -59,7 +59,7 @@ export class Hud {
   constructor(root) {
     this.root = root;
     root.innerHTML = '';
-    const xr = (i) => `<div class="xray x${i}"><span class="xl">DAMAGE VIEW</span><div class="xi"></div></div>`;
+    const xr = (i) => `<div class="xray x${i}"><span class="xl">DAMAGE VIEW</span><div class="xb"></div><div class="xi"></div></div>`;
     this.top = el(`<div class="hudTop"><div class="col c0"><div class="tele t0"></div>${xr(0)}</div><div class="clock"><div class="time">3:00</div><div class="sub"></div></div><div class="col c1"><div class="tele t1"></div>${xr(1)}</div></div>`);
     this.feed = el('<div class="feed"></div>');
     this.center = el('<div class="bigmsg"></div>');
@@ -85,6 +85,23 @@ export class Hud {
     view.r.forEach((s, i) => {
       if (this.built[i] !== s.k) this.build(i, s, youIdx.includes(i));
       const T = this.tele[i], tm = s.tm;
+      // what is broken, in a few words, inside the damage view (red = broken, yellow = damaged)
+      const xb = this.xr[i] && this.xr[i].querySelector('.xb');
+      if (xb) {
+        const d = DESIGNS[s.k], bad = [], warn = [], ids = d ? d.wheels.map((w) => w.id) : [];
+        const deadM = tm.m.map((m, k) => (m[1] === 2 || !m[2] ? ids[k] : null)).filter(Boolean), wornM = tm.m.map((m, k) => (m[1] === 1 || m[4] ? ids[k] : null)).filter(Boolean);
+        if (deadM.length) bad.push((deadM.length === ids.length ? 'ALL' : deadM.join(' ')) + ' WHEEL' + (deadM.length > 1 ? 'S' : ''));
+        if (tm.w && tm.w[2] === 2) bad.push('WEAPON'); else if (tm.w && (tm.w[2] === 1 || tm.wr || tm.wb > 0.02)) warn.push('WEAPON');
+        if (tm.fj) bad.push('FLIPPER');
+        if (tm.bs !== 'ok') bad.push('BATTERY'); else if (tm.bd > 0.35) warn.push('BATTERY');
+        if (tm.rx === 2) bad.push('RECEIVER'); else if (tm.rx === 1) warn.push('RECEIVER');
+        const fr = tm.fr || [0, 0, 0]; if (fr[1] >= 2) bad.push('FRAME'); else if (fr[1] || fr[2] > 0.02) warn.push('FRAME');
+        const torn = Object.entries(tm.a).filter(([, v]) => v < 0).map(([f]) => f.toUpperCase());
+        if (torn.length) bad.push(torn.join(' ') + ' ARMOR GONE');
+        if (wornM.length) warn.push(wornM.join(' ') + ' WHEEL');
+        const html = bad.map((t) => `<b>${t}</b>`).join('') + warn.map((t) => `<i>${t}</i>`).join('');
+        if (xb.innerHTML !== html) xb.innerHTML = html;
+      }
       T.querySelector('.v').innerHTML = tm.V.toFixed(2) + '<small>V</small>';
       const nc = (DESIGNS[s.k] && DESIGNS[s.k].battery ? DESIGNS[s.k].battery.cells : 2) / 2;
       T.querySelector('.v').className = 'v ' + (tm.V < 6.4 * nc ? 'crit' : tm.V < 7.0 * nc ? 'warm' : '');

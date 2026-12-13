@@ -306,14 +306,20 @@ export class View3D {
       for (const s2 of [-1, 1]) { const hinge = new THREE.Group(); hinge.position.set(P.x + s2 * P.h, 0.001, P.z); const lid = new THREE.Mesh(new THREE.BoxGeometry(P.h, 0.003, P.h * 2), lidMat); lid.position.set(-s2 * P.h / 2, 0, 0); lid.receiveShadow = true; hinge.add(lid); g.add(hinge); lids.push({ hinge, s: s2 }); }
       this.hz3.pit = { hole, lids };
     }
-    // kick ramps: 45° steel plates along every wall
+    // kick ramps: sloped steel plates along every wall, low edge towards the middle, high edge at the wall
     if (cfg.ramps) {
-      const L = Math.SQRT2 * RAMP, mat = new THREE.MeshStandardMaterial({ color: 0x4a4f56, metalness: 0.85, roughness: 0.4 });
+      const run = RAMP.run, ang = RAMP.ang, L = run / Math.cos(ang), H = run * Math.tan(ang);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x4a4f56, metalness: 0.85, roughness: 0.4 });
       for (let i = 0; i < 4; i++) {
         const w = new THREE.Group(); w.rotation.y = (i * Math.PI) / 2;
-        const p = new THREE.Mesh(new THREE.BoxGeometry(2 * A, 0.004, L), mat); p.position.set(0, RAMP / 2, -A + RAMP / 2); p.rotation.x = -Math.PI / 4; p.receiveShadow = true; p.castShadow = true; w.add(p);
-        const band = new THREE.Mesh(new THREE.BoxGeometry(2 * A, 0.0045, 0.012), yb); band.position.set(0, 0.006, -A + RAMP - 0.004); band.rotation.x = -Math.PI / 4; w.add(band);
+        // in this group the wall is at z = -A; the plate's local +z points to the middle and has to go DOWN
+        const p = new THREE.Mesh(new THREE.BoxGeometry(2 * A - 2 * run, 0.004, L), mat); p.position.set(0, H / 2, -A + run / 2); p.rotation.x = ang; p.receiveShadow = true; p.castShadow = true; w.add(p);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(2 * A - 2 * run, 0.0045, 0.01), yb); band.position.set(0, 0.0025, -A + run - 0.005); band.rotation.x = ang; w.add(band);
         g.add(w);
+      }
+      // corner pieces: where two ramps meet, a small triangle-ish block so there is no gap
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const c = new THREE.Mesh(new THREE.ConeGeometry(run * 0.95, H, 4, 1), mat); c.rotation.y = Math.PI / 4; c.position.set(sx * (A - run * 0.55), H / 2, sz * (A - run * 0.55)); c.scale.set(1, 1, 1); g.add(c);
       }
     }
     this.scene.add(g);
@@ -353,7 +359,7 @@ export class View3D {
         const R = this.robots[d.tm], M = R ? R.parts.M : mats(0);
         if (d.k === 'wheel') m = makeWheel(R ? R.d : DESIGNS.fang, M);
         else if (d.k === 'bit' && R && R.parts.bits[d.f]) { m = new THREE.Group(); const c = R.parts.bits[d.f].clone(true); c.visible = true; c.position.set(0, 0, 0); m.add(c); }
-        else if (d.k === 'chunk' && d.s) { const src = R && R.parts.armor[d.f]; const mt = src ? (src.isMesh ? src.material : src.children[0].material) : M.ti; m = box(d.s[0], d.s[1], d.s[2], mt, 0, 0, 0, 0); }
+        else if ((d.k === 'chunk' || d.k === 'chip') && d.s) { const src = R && R.parts.armor[d.f]; const mt = src ? (src.isMesh ? src.material : src.children[0].material) : M.ti; m = box(d.s[0], d.s[1], d.s[2], mt, 0, 0, 0, 0); }
         else if (R && R.parts.armor[d.f]) {
           // a copy of the exact plate that just vanished from the robot, centred on the debris body
           const src = R.parts.armor[d.f]; m = new THREE.Group();

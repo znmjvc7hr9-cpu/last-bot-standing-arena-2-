@@ -7,7 +7,7 @@ import { ARENA } from './designs.js';
 const A = ARENA.half;
 export const SAW = { r: 0.055, slot: 0.075, up: 0.036 };          // blade radius, slot half-length, how far it rises
 export const HAMMER = { reach: 0.34, zoneR: 0.17, len: 0.42 };     // pivot→head, strike zone radius
-export const RAMP = 0.09;                                          // kick ramp: 45°, 9 cm along the floor and up the wall
+export const RAMP = { run: 0.085, ang: 28 * Math.PI / 180 };       // kick ramp: 8.5 cm along the floor, 28° (4.5 cm up the wall)
 
 export class Hazards {
   constructor(m, cfg = {}) {
@@ -19,12 +19,13 @@ export class Hazards {
     }
     if (cfg.pit) this.pit = { ...cfg.pit, open: 0, opened: false };
     if (cfg.ramps) {
-      // a 45° plane across each wall-floor corner: inside where (y - |x|) >= -(A - RAMP)
-      const k = Math.SQRT1_2;
-      m.world.addPlane(v3(-k, k, 0), -(A - RAMP) * k, 0.4, 0.15, 'ramp');
-      m.world.addPlane(v3(k, k, 0), -(A - RAMP) * k, 0.4, 0.15, 'ramp');
-      m.world.addPlane(v3(0, k, -k), -(A - RAMP) * k, 0.4, 0.15, 'ramp');
-      m.world.addPlane(v3(0, k, k), -(A - RAMP) * k, 0.4, 0.15, 'ramp');
+      // a sloped plane across each wall-floor corner, starting RAMP.run from the wall. Shallow (28°) and slippery,
+      // so a robot driven into it gets kicked up and slides back, instead of standing on its end against the wall
+      const sn = Math.sin(RAMP.ang), cs = Math.cos(RAMP.ang), d = -sn * (A - RAMP.run);
+      m.world.addPlane(v3(-sn, cs, 0), d, 0.25, 0.15, 'ramp');
+      m.world.addPlane(v3(sn, cs, 0), d, 0.25, 0.15, 'ramp');
+      m.world.addPlane(v3(0, cs, -sn), d, 0.25, 0.15, 'ramp');
+      m.world.addPlane(v3(0, cs, sn), d, 0.25, 0.15, 'ramp');
     }
   }
   // places a careful driver stays away from: {x, z, r, kind}

@@ -237,7 +237,12 @@ export function buildRobot(key, team) {
   for (const bt of d.bits || []) {
     const mt = bt.mat === 'tpu' ? M.tpu : M.printed;
     let m;
-    if (bt.box) m = box(bt.box[0], bt.box[1], bt.box[2], mt, bt.c[0], bt.c[1], bt.c[2], Math.min(0.0015, Math.min(...bt.box) / 2.2));
+    if (bt.arch) {
+      // a wheel guard: a plate over the tyre on a bracket bolted to the frame edge
+      m = new THREE.Group(); m.position.set(...bt.c); const sd = Math.sign(bt.c[2]);
+      m.add(box(bt.box[0], bt.box[1], bt.box[2], mt, 0, 0, 0, 0.001));
+      for (const x of [-0.32, 0.32]) m.add(box(0.008, 0.015, 0.004, mt, x * bt.box[0], -0.0075, -sd * (bt.box[2] / 2 + 0.0005), 0.0008));
+    } else if (bt.box) m = box(bt.box[0], bt.box[1], bt.box[2], mt, bt.c[0], bt.c[1], bt.c[2], Math.min(0.0015, Math.min(...bt.box) / 2.2));
     else { m = new THREE.Group(); m.position.set(...bt.c); const c = cyl(bt.cyl[0], bt.cyl[1], mt, 12); m.add(c); if (bt.cyl[1] > 0.02) { const tip = new THREE.Mesh(new THREE.SphereGeometry(bt.cyl[0] * 1.8, 10, 8), M.led); tip.position.y = bt.cyl[1] / 2; m.add(tip); } }
     if (bt.id === 'fan') { const blades = box(bt.cyl[0] * 1.7, 0.001, 0.004, M.black, 0, bt.cyl[1] / 2 + 0.0006, 0, 0); m.add(blades); }
     g.add(m); parts.bits[bt.id] = m; parts.bitList.push(m);

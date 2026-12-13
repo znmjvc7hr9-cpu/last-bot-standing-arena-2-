@@ -348,7 +348,15 @@ export class Robot {
       const frac = clamp(0.3 + arm.max / 160, 0.35, 0.85) * (0.6 + 0.4 * arm.J / arm.max);
       soak = Math.min(E * frac, arm.J);
       arm.J -= soak * 0.8 + E * 0.1;
-      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (this.d.panels && this.d.panels[face] && this.d.panels[face].mat === 'pla') { for (let k = 0; k < 3; k++) this.m.debris(this, 'chunk', face, p); } else this.m.debris(this, 'plate', face, p); }
+      // printed plastic chips on every hit: PLA a lot (it's the most brittle), TPU only on hard hits;
+      // a hard hit on PLA tears a whole lump out of the plate
+      const pm = this.d.panels && this.d.panels[face] && this.d.panels[face].mat;
+      if (pm === 'pla') {
+        const n = Math.min(6, 1 + Math.floor(E / 6 + this.m.rand() * 1.5));
+        for (let k = 0; k < n; k++) this.m.chip(this, face, p, 0.003 + this.m.rand() * 0.007);
+        if (E > 18 && arm.J > 0 && this.m.rand() < 0.35 + (E - 18) * 0.02) { this.m.debris(this, 'chunk', face, p); arm.J -= arm.max * 0.15; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ': A CHUNK RIPPED OUT', 'warn'); }
+      } else if (pm === 'tpu' && E > 14) this.m.chip(this, face, p, 0.004 + this.m.rand() * 0.005);
+      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (pm === 'pla') { for (let k = 0; k < 3; k++) this.m.debris(this, 'chunk', face, p); for (let k = 0; k < 6; k++) this.m.chip(this, face, p, 0.004 + this.m.rand() * 0.008); } else this.m.debris(this, 'plate', face, p); }
     }
     this.deform.frameHit(face, lp, E);
     // small bolted-on bits near the hit snap off
@@ -357,6 +365,7 @@ export class Robot {
       const dd = len(sub(lp, bt.pos)), reach = 0.035 + (bt.box ? Math.max(...bt.box) / 2 : bt.cyl[1] / 2);
       if (dd > reach) continue;
       bt.hp -= E * (1 - dd / reach) * (bt.mat === 'pla' ? 1.3 : 0.8);
+      if (bt.mat === 'pla' && E > 4) this.m.chip(this, face, B.toWorld(bt.pos), 0.003 + this.m.rand() * 0.004);
       if (bt.hp <= 0) { bt.on = false; this.m.log(this, bt.name + ' BROKE OFF', 'warn'); this.m.debris(this, 'bit', bt.id, B.toWorld(bt.pos)); }
     }
     // a hard landing or wall hit can shake loose bits anywhere
