@@ -380,8 +380,9 @@ export function validShape(b) {
 export function validBuild(b) {
   try {
     if (!validShape(b)) return false;
-    const fin = (a) => Array.isArray(a) && a.every((x) => Number.isFinite(x) && Math.abs(x) < 0.3);
-    if (b.place) for (const k in b.place) if (!fin(b.place[k])) return false;
+    // positions are [x, z] in metres (small numbers); a part's 3rd value is its rotation flag (0 or 1)
+    const fin = (a) => Array.isArray(a) && a.length >= 2 && a.slice(0, 2).every((x) => Number.isFinite(x) && Math.abs(x) < 0.3);
+    if (b.place) for (const k in b.place) if (!fin(b.place[k]) || ![0, 1, undefined].includes(b.place[k][2])) return false;
     if (b.wires) for (const k in b.wires) if (!fin(b.wires[k])) return false;
     if (b.ant && !fin(b.ant)) return false;
     return analyze(b).ok;

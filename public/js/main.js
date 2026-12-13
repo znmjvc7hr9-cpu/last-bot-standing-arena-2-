@@ -194,10 +194,12 @@ function home() {
 }
 
 function stats(k) {
-  const d = DESIGNS[k], V = 8.0;
-  const speed = (V / d.drive.K) * d.wheelR;
-  const push = Math.min(d.wheels.length * (d.drive.K * (V / d.drive.R) * d.drive.eta) / d.wheelR, 0.95 * d.mass * 9.81);
-  const E = d.weapon ? 0.5 * d.weapon.I * Math.pow(d.weapon.wFree * 0.96 * V / 7.4, 2) : 0;
+  // the same sums as the garage (garage.js analyze), so a robot shows the same numbers everywhere
+  const d = DESIGNS[k], V = 3.8 * (d.battery ? d.battery.cells : 2);
+  const speed = (V / d.drive.K) * d.wheelR * 0.94;
+  const I = Math.min(V / d.drive.R, d.drive.Imax || 99);
+  const push = Math.min(d.wheels.length * d.drive.K * I * d.drive.eta / d.wheelR, (d.mu || 0.95) * d.mass * 9.81);
+  const E = d.weapon ? 0.5 * d.weapon.I * Math.pow(d.weapon.wFree * 0.95, 2) : 0;
   const arm = Object.values(d.armor).reduce((a, b) => a + b, 0);
   return [['TOP SPEED', speed / 4, speed.toFixed(1) + ' m/s'], ['PUSH', push / 5, push.toFixed(1) + ' N'], ['WEAPON', E / 110, d.weapon ? Math.round(E) + ' J' : '—'], ['ARMOR', arm / 600, Math.round(arm) + ' J'], ['DRIVE', d.wheels.length / 4, d.wheels.length + 'WD']];
 }

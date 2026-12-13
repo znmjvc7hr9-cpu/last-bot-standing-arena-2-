@@ -48,4 +48,16 @@ const r = await page.evaluate(() => { const G = window.__G; G.paused = true; win
 console.log('fight robot:', JSON.stringify(r));
 await page.evaluate(() => { const V = window.__V(); V.camMode = 'free'; V.snapCam = true; const G = window.__G, rb = G.match.robots[0]; rb.armor.top.on = false; const p = rb.body.pos; V.free = { pos: [p.x + 0.02, 0.32, p.z + 0.12], tgt: [p.x, 0.01, p.z] }; });
 await page.waitForTimeout(2500); await page.screenshot({ path: out + '/wires3d.jpg', quality: 80 });
+// a part turned 90° must not make a legal robot illegal in the robot picker (bug 13.12)
+await page.evaluate(() => { localStorage.setItem('lbs2.garageTab', '"inside"'); });
+await page.goto('http://localhost:8790/?q=low'); await page.waitForTimeout(1200);
+await page.click('[data-go="garage"]'); await page.waitForTimeout(400);
+await page.dblclick('.c-esc rect'); await page.waitForTimeout(200);
+const rot = await page.$eval('.g-warn', (x) => x.textContent);
+if (!/OVERLAP|STICKS OUT/.test(rot)) { await page.click('[data-save]'); await page.waitForTimeout(200); }
+else { await page.dblclick('.c-esc rect'); await page.click('[data-save]'); }
+await page.click('[data-back]'); await page.waitForTimeout(300);
+await page.click('[data-go="bot"]'); await page.waitForTimeout(300);
+const card = await page.$eval('.cards [data-k="my0"]', (c) => ({ disabled: c.disabled, text: c.textContent.replace(/\s+/g, ' ').slice(0, 60) }));
+console.log('slot 1 card after turning a part:', JSON.stringify(card), card.disabled ? 'BUG' : 'ok');
 console.log(errs.join('\n') || 'no errors'); await browser.close();
