@@ -362,7 +362,8 @@ export class Robot {
         this.rx.dead = true; this.bat.state = 'dead';
         this.m.log(this, 'ELECTRONICS RIPPED OUT WITH THE BOTTOM PLATE', 'bad');
       }
-      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (pm === 'pla') { for (let k = 0; k < 3; k++) this.m.debris(this, 'chunk', face, p); for (let k = 0; k < 6; k++) this.m.chip(this, face, p, 0.004 + this.m.rand() * 0.008); } else this.m.debris(this, 'plate', face, p); }
+      if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (pm === 'pla') { if (face === 'bottom') this.m.debris(this, 'plate', face, p);   /* the bottom keeps the electronics bolted to it */
+        for (let k = 0; k < (face === 'bottom' ? 2 : 3); k++) this.m.debris(this, 'chunk', face, p); for (let k = 0; k < 6; k++) this.m.chip(this, face, p, 0.004 + this.m.rand() * 0.008); } else this.m.debris(this, 'plate', face, p); }
     }
     this.deform.frameHit(face, lp, E);
     // small bolted-on bits near the hit snap off
