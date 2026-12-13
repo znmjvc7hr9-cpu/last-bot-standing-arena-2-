@@ -263,3 +263,51 @@ table.pick tr.on td{background:var(--y);color:#000;font-weight:700}
 .slog div{font-size:12px;margin-bottom:3px}.slog .w{color:#2bd47d}.slog .l{color:#ff6b6b}
 .g-money{background:var(--panel2);border-left:4px solid var(--y);padding:8px 10px;font:700 12px 'Chakra Petch',sans-serif;letter-spacing:1px;margin-bottom:8px}
 .g-money b{color:var(--y)}.g-money b.no{color:var(--red)}.g-money small{display:block;color:var(--mute);font-weight:500;letter-spacing:.3px;margin-top:3px}
+/* ---------------- phones and tablets */
+#touch{display:none;position:fixed;inset:0;pointer-events:none;z-index:20}
+body.touch.playing #touch{display:block}
+body.touch.playing .help{display:none}
+#touch .stick{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:min(34vh,170px);aspect-ratio:1/1;pointer-events:auto;touch-action:none}
+#touch .base{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.06),rgba(255,255,255,.12));border:2px solid rgba(255,255,255,.22)}
+#touch .knob{position:absolute;left:32%;top:32%;width:36%;height:36%;border-radius:50%;background:rgba(255,212,0,.55);border:2px solid rgba(255,212,0,.9);box-shadow:0 0 18px rgba(255,212,0,.35)}
+#touch .stick.on .base{border-color:rgba(255,212,0,.6)}
+#touch .fire{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));width:min(26vh,128px);aspect-ratio:1/1;border-radius:50%;pointer-events:auto;touch-action:none;border:3px solid var(--red);background:rgba(255,59,59,.25);color:#fff;font:400 22px Anton,sans-serif;letter-spacing:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none}
+#touch .fire small{font:700 9px 'Chakra Petch',sans-serif;letter-spacing:2px;opacity:.8}
+#touch .fire.on{background:rgba(255,59,59,.7);box-shadow:0 0 24px rgba(255,59,59,.6)}
+#touch .fire.down{transform:scale(.94)}
+#touch .tbtns{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:calc(max(22px,env(safe-area-inset-bottom)) + min(26vh,128px) + 12px);display:flex;gap:8px;pointer-events:auto}
+#touch .tbtns button{background:rgba(14,16,19,.8);border:1px solid var(--line);color:var(--text);font:700 11px 'Chakra Petch',sans-serif;letter-spacing:2px;padding:8px 10px;touch-action:none}
+#touch .rotate{display:none}
+@media (orientation:portrait){body.touch.playing #touch .rotate{display:flex;position:fixed;inset:0;background:rgba(11,12,14,.94);flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:auto;text-align:center;padding:30px}
+  body.touch.playing #touch .rotate b{font:400 30px Anton,sans-serif;color:var(--y);letter-spacing:1px}
+  body.touch.playing #touch .rotate span{color:var(--mute);font-size:14px}}
+/* small screens: a compact HUD (telemetry smaller, damage view smaller, feed above the joystick) */
+@media (max-height:560px){
+  .hudTop{grid-template-columns:minmax(0,300px) 1fr minmax(0,300px);padding:4px 6px;gap:6px}
+  .tele{padding:4px 6px 5px}.tn{margin-bottom:2px}.tn .nm{font-size:15px}.tn .wn{font-size:8px}
+  .bat .v{font-size:16px}.bi{font-size:8px;margin-top:2px}.row2{margin-top:3px}
+  .mot{width:26px;height:28px;font-size:8px}.wpn{min-width:70px;padding:2px 6px}.wpn .rpm{font-size:15px}.wsub{font-size:8px}
+  .arm{grid-template-columns:repeat(3,10px);grid-template-rows:repeat(2,10px)}.armw small{display:none}
+  .rx{width:24px;font-size:8px}
+  .clock{padding:3px 10px}.clock .time{font-size:24px}.clock .sub{display:none}
+  .xray{width:min(50%,130px)}.xl{font-size:7px;top:3px;left:5px}.xi{font-size:8px;bottom:3px}
+  .feed{bottom:auto;top:auto;left:50%;transform:translateX(-50%);bottom:8px;max-width:46vw;align-items:center}
+  .lg{font-size:10px;padding:3px 8px}
+  .bigmsg .b{font-size:clamp(40px,10vw,80px)}
+  .cnt{font-size:44px;padding:4px 14px}
+  .toast{top:56px;font-size:11px}
+  .panel{padding:14px 16px}
+  .screen{padding:8px}
+}
+@media (max-width:700px){.g-grid,.g-inside{grid-template-columns:1fr}.bracket{grid-template-columns:repeat(2,1fr)}.cards{grid-template-columns:1fr}}
+@media (max-height:560px){
+  .xray{width:min(40%,92px)}
+  #touch .stick{width:min(30vh,140px)}
+  #touch .fire{width:min(24vh,110px)}
+  #touch .tbtns{bottom:max(22px,env(safe-area-inset-bottom));right:calc(max(18px,env(safe-area-inset-right)) + min(24vh,110px) + 10px);flex-direction:column}
+  .home{gap:8px}.logo .a{font-size:16px}.logo .b{font-size:44px}.logo .c{font-size:10px;margin-top:4px}
+  .menu{gap:5px}.menu .btn,.btn.big{padding:9px 18px;font-size:14px}.home .tag{display:none}
+  .corner{position:static;margin:8px 0 0 clamp(0px,4vw,60px)}
+  .screen.left{flex-direction:column;align-items:flex-start;justify-content:flex-start;overflow:auto}
+}
+body.touch [data-go="duo"]{display:none}

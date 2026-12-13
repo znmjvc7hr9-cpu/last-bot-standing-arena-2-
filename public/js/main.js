@@ -6,6 +6,7 @@ import { View3D } from './game/render.js';
 import { Hud, shortMsg } from './game/hud.js';
 import { Sound } from './game/audio.js';
 import * as input from './game/input.js';
+import * as touch from './game/touch.js';
 import { Net, SnapBuffer, newCode } from './game/net.js';
 import * as GR from './sim/garage.js';
 import { Recorder, ReplayPlayer, recordCanvas } from './game/replay.js';
@@ -31,7 +32,9 @@ const MY_KEYS = ['my0', 'my1', 'my2'];
 const buildOf = (k) => (/^my\d$/.test(k) ? slots()[+k[2]] : null);
 const isOk = (k) => DESIGNS[k] && (!DESIGNS[k].custom || DESIGNS[k].valid !== false);
 let view3d;
-try { view3d = new View3D($('#cv'), { quality: params.get('q') || store.get('quality', 'high') }); }
+// phones and tablets: touch controls, lighter graphics by default
+const TOUCH = touch.isTouch(); if (TOUCH) document.body.classList.add('touch');
+try { view3d = new View3D($('#cv'), { quality: params.get('q') || store.get('quality', TOUCH ? 'low' : 'high') }); }
 catch (e) { ui.innerHTML = '<div class="screen dim"><div class="panel"><h2>WEBGL IS <span>OFF</span></h2><p>This game needs a browser with WebGL (3D graphics). Try Chrome, Edge, Firefox or Safari, and turn on hardware acceleration.</p></div></div>'; throw e; }
 const hud = new Hud($('#hud'));
 view3d.xrayRects = () => hud.xrayRects();
@@ -48,7 +51,7 @@ const G = {
 };
 window.__G = G;   // for tests
 // tests: run the simulation n steps without waiting for frames (software GL in CI is very slow)
-window.__Bot = Bot; window.__V = () => view3d;
+window.__Bot = Bot; window.__V = () => view3d; window.__inpRead = () => input.read('solo');
 window.__step = (n) => { const m = G.match; if (!m) return; for (let i = 0; i < n; i++) { if (i % 8 === 7) { handleFx(m.takeFx()); const v = m.view(); G.view = v; if (G.rec) G.rec.frame(v); } G.ctrl.forEach((c, k) => { if (c === 'net') Object.assign(m.robots[k].input, G.guestIn); else if (c !== 'bot' && window.__in) Object.assign(m.robots[k].input, window.__in[k] || {}); }); G.bots.forEach((b) => b && b.update(DT)); m.step(); } };
 
 function startMatch(setup) {
@@ -139,6 +142,7 @@ function loop(now) {
       if (now - G.lastSnap > 33) { G.lastSnap = now; G.net.send({ k: 'snap', v: slimView(view) }, false); }
     }
   }
+  if (TOUCH && now - (G.lastTouchUi || 0) > 150) { G.lastTouchUi = now; touch.setWeaponOn(input.weaponOn()); }
   if (view) {
     G.view = view; perfTick(dt);
     if (G.rec) G.rec.frame(view);
@@ -755,12 +759,22 @@ window.addEventListener('keydown', (e) => {
     const order = ['off', 'big', 'every'], cur = store.get('slowmo', 'big'), nx = order[(order.indexOf(cur) + 1) % 3];
     store.set('slowmo', nx); hud.toast('SLOW-MO: ' + { off: 'OFF', big: 'BIG HITS', every: 'EVERY HIT' }[nx]);
   }
-  if (e.code === 'KeyC' && !ui.innerHTML) {
-    const order = ['tv', 'corner', 'driver', 'top', 'chase'], names = { tv: 'TV CAMERA', corner: 'CORNER CAMERA', driver: 'DRIVER’S BOOTH', top: 'OVERHEAD', chase: 'CHASE CAM' };
-    view3d.camMode = order[(order.indexOf(view3d.camMode) + 1) % order.length];
-    hud.toast(names[view3d.camMode]); store.set('cam', view3d.camMode);
-  }
+  if (e.code === 'KeyC' && !ui.innerHTML) cycleCam();
 });
+function cycleCam() {
+  const order = ['tv', 'corner', 'driver', 'top', 'chase'], names = { tv: 'TV CAMERA', corner: 'CORNER CAMERA', driver: 'DRIVER’S BOOTH', top: 'OVERHEAD', chase: 'CHASE CAM' };
+  view3d.camMode = order[(order.indexOf(view3d.camMode) + 1) % order.length];
+  hud.toast(names[view3d.camMode]); store.set('cam', view3d.camMode);
+}
+if (TOUCH) {
+  touch.mount({
+    fire: () => { input.pressWeapon(); touch.setWeaponOn(input.weaponOn()); },
+    cam: () => { if (!ui.innerHTML) cycleCam(); },
+    pause: () => { if (G.replay) { G.replay.skipKey && G.replay.skipKey(); return; } if (!ui.innerHTML) pause(); },
+  });
+  // Android: go full screen on the first touch of a fight (iPhones can't; they get the browser bars)
+  window.addEventListener('pointerdown', () => { if (document.body.classList.contains('playing') && !document.fullscreenElement && store.get('autoFull', true) && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); }, { capture: true });
+}
 
 // ------------------------------------------------------------------ full screen, menu keys, automatic graphics level
 function toggleFull() {

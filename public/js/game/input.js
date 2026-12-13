@@ -1,12 +1,16 @@
 // Keyboard and gamepads. P1: W A S D + SPACE (weapon on/off). F is full screen (main.js). P2: arrows + ENTER (or right SHIFT / NUMPAD 0).
 // Gamepad: left stick drives, A / right trigger toggles the weapon. One gamepad = P1, second = P2.
+import { state as touch } from './touch.js';
 const down = new Set();
 const toggles = [false, false];
 let onToggle = null;
 const P1W = ['Space'], P2W = ['Enter', 'NumpadEnter', 'ShiftRight', 'Numpad0', 'Slash'];
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ...P1W, ...P2W]);
 export let enabled = false;
-export function setEnabled(v) { enabled = v; if (!v) down.clear(); }
+export function setEnabled(v) { enabled = v; if (!v) down.clear(); document.body.classList.toggle('playing', !!v); }
+// the FIRE button on a phone = the weapon key of player 1
+export function pressWeapon() { if (!enabled) return; toggles[0] = !toggles[0]; onToggle && onToggle(0, toggles[0]); }
+export const weaponOn = () => toggles[0];
 export function resetWeapons() { toggles[0] = toggles[1] = false; }
 export function onWeaponToggle(fn) { onToggle = fn; }
 window.addEventListener('keydown', (e) => {
@@ -46,6 +50,7 @@ export function read(which) {
   else { arrows(); idx = 1; }
   const p = pad(idx);
   if (p && (p.thr || p.turn)) { thr = p.thr; turn = p.turn; }
+  if (idx === 0 && touch.active) { thr = touch.thr; turn = touch.turn; }
   if (which === 'solo' && toggles[1]) { toggles[0] = !toggles[0]; toggles[1] = false; onToggle && onToggle(0, toggles[0]); }
   return { thr: Math.max(-1, Math.min(1, thr)), turn: Math.max(-1, Math.min(1, turn)), weapon: toggles[idx] };
 }
