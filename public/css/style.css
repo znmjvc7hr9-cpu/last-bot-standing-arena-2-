@@ -197,3 +197,50 @@ input.txt:focus{border-color:var(--y)}
 .rp .rec{color:var(--red);animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.2}}
 .chk{display:flex;align-items:center;gap:6px;cursor:pointer}
+/* garage v2 */
+.g-tabs{display:flex;gap:4px;margin-bottom:8px}
+.g-main{max-height:62vh;overflow:auto;padding-right:10px}
+.qm{border:1px solid var(--line);background:var(--panel2);color:var(--y);font:700 11px 'Chakra Petch',sans-serif;width:20px;height:20px;cursor:pointer;margin-left:6px;vertical-align:middle}
+.g-help{font-size:12px;color:var(--text);background:#20242a;border-left:3px solid var(--y);padding:8px 10px;margin:4px 0 8px}
+table.pick{width:100%;border-collapse:collapse;font-size:11px;letter-spacing:.5px}
+table.pick th{text-align:left;color:var(--mute);font-weight:700;padding:3px 6px;border-bottom:1px solid var(--line);font-size:10px;letter-spacing:1.5px}
+table.pick td{padding:5px 6px;border-bottom:1px solid #1f2329;color:var(--text);cursor:pointer;white-space:nowrap}
+table.pick tr:hover td{background:#1d2127}
+table.pick tr.on td{background:var(--y);color:#000;font-weight:700}
+.g-inside{display:grid;grid-template-columns:minmax(260px,1fr) 1fr;gap:16px;align-items:start}
+.g-svg{width:100%;max-height:60vh;background:#0f1114;border:1px solid var(--line);touch-action:none;user-select:none}
+.g-svg .frm{fill:#2a2f36;stroke:#5b636e;stroke-width:1}
+.g-svg .room{fill:#15181c;stroke:none}
+.g-svg .whl{fill:#0a0a0a;stroke:#444;stroke-width:.6}
+.g-svg .rail{fill:#3a4048;stroke:#59616b;stroke-width:.5}
+.g-svg .wpn{fill:#596069;stroke:#8a929c;stroke-width:.6}
+.g-svg .sweep{fill:none;stroke:#ffd40055;stroke-dasharray:3 3;stroke-width:.8}
+.g-svg .keep{fill:url(#none);fill:#3b2d1c;stroke:#ff9a2e;stroke-width:.5;stroke-dasharray:2 1.5;opacity:.8}
+.g-svg .kl{font:700 4px 'Chakra Petch',sans-serif;fill:#ffb766;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+.g-svg .comp rect{stroke:#000;stroke-width:.6;cursor:grab}
+.g-svg .comp text{font:700 5px 'Chakra Petch',sans-serif;fill:#000;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+.g-svg .c-battery rect{fill:#ffc400}.g-svg .c-esc rect{fill:#2bd47d}.g-svg .c-wesc rect{fill:#3b82ff}.g-svg .c-rx rect{fill:#9aa2ac}
+.g-svg .comp.sel rect{stroke:#fff;stroke-width:1.2}
+.g-svg .comp.bad rect{stroke:#ff3b3b;stroke-width:1.6}
+.g-svg .wire{fill:none;stroke-width:1.4;stroke-linejoin:round;pointer-events:none}
+.g-svg .cog,.g-svg .axle,.g-svg .sweep,.g-svg .keep{pointer-events:none}
+.g-svg .w-power{stroke:#ff3b3b}.g-svg .w-motor{stroke:#4f9bff}.g-svg .w-signal{stroke:#f2f2f2;stroke-width:.8}.g-svg .w-antenna{stroke:#ff9a2e;stroke-width:.8}
+.g-svg .wire.risk{stroke-dasharray:3 2;filter:drop-shadow(0 0 1.5px #ff3b3b)}
+.g-svg .hdl{fill:#14171b;stroke:#ffd400;stroke-width:.8;cursor:grab}
+.g-svg .hdl.risk{stroke:#ff3b3b}
+.g-svg .axle{stroke:#ffd40088;stroke-width:.6;stroke-dasharray:4 2}
+.g-svg .cog circle{fill:none;stroke:#fff;stroke-width:.8}.g-svg .cog path{stroke:#fff;stroke-width:.8}
+.g-svg .front{font:700 6px 'Chakra Petch',sans-serif;fill:#9aa2ac;text-anchor:middle;letter-spacing:1px}
+.g-legend p{font-size:12px;margin:0 0 8px}
+.lg{display:inline-block;width:14px;height:3px;margin:0 4px 2px 8px;vertical-align:middle}
+.l-power{background:#ff3b3b}.l-motor{background:#4f9bff}.l-signal{background:#f2f2f2}.l-antenna{background:#ff9a2e}.l-risk{background:repeating-linear-gradient(90deg,#ff3b3b 0 4px,transparent 4px 6px)}
+.g-guide li,.g-check li{font-size:13px;margin-bottom:6px}
+.g-check{list-style:none;padding:0}.g-check .ok{color:#2bd47d}.g-check .no{color:#ff6b6b}
+.g-dl dt{font-weight:700;letter-spacing:1.5px;font-size:11px;color:var(--y);margin-top:8px}.g-dl dd{margin:2px 0 0;font-size:12px}
+.g-cl{margin-top:10px;font:700 11px 'Chakra Petch',sans-serif;letter-spacing:1px;padding:6px 8px;background:var(--panel2);border-left:3px solid #ff6b6b;color:var(--text);cursor:pointer}
+.g-cl div{color:#ff8a8a;font-weight:600;margin-top:3px;letter-spacing:.5px}
+.g-cl.all{border-color:#2bd47d}
+.g-tut{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:500;pointer-events:auto}
+.g-tut .box{width:min(460px,92vw);background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--y);padding:18px 20px}
+.g-tut .n{font:700 11px 'Chakra Petch',sans-serif;color:var(--mute);letter-spacing:2px}
+.g-tut p{font-size:14px;line-height:1.5}

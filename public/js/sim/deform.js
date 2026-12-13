@@ -34,10 +34,20 @@ export class Deform {
     // wire runs inside the robot (body-local segments, just under the top plate)
     const cx = core.c[0], hy = core.h[1], wy = hy - 0.008, esc = v3(cx + 0.01, wy, 0);
     const bp = v3(d.parts.battery[0], wy, d.parts.battery[2]);
-    this.wires = [{ id: 'bat', name: 'BATTERY LEAD', a: bp, b: esc, cut: false }];
-    for (const w of robot.wheels) this.wires.push({ id: 'm' + w.id, name: w.id + ' MOTOR WIRE', a: esc, b: v3(w.hub.x, wy, w.hub.z * 0.55), cut: false, wheel: w });
-    if (robot.weapon) this.wires.push({ id: 'wpn', name: 'WEAPON MOTOR WIRE', a: esc, b: v3(robot.weapon.c.x * 0.7, wy, 0), cut: false });
-    this.wires.push({ id: 'ant', name: 'ANTENNA', a: v3(d.parts.rx[0], wy, d.parts.rx[2]), b: v3(d.parts.rx[0] - 0.035, wy, d.parts.rx[2]), cut: false });
+    if (d.wiring) {
+      // garage robots: the wires run where the builder routed them
+      this.wires = d.wiring.map((w) => ({ id: w.id, name: w.name, kind: w.kind, pts: w.pts.map((p) => v3(p[0], wy, p[1])), cut: false, wheel: w.id[0] === 'm' ? robot.wheels.find((x) => 'm' + x.id === w.id) : null }));
+    } else {
+      this.wires = [{ id: 'bat', name: 'BATTERY LEAD', pts: [bp, esc], cut: false }];
+      for (const w of robot.wheels) this.wires.push({ id: 'm' + w.id, name: w.id + ' MOTOR WIRE', pts: [esc, v3(w.hub.x, wy, w.hub.z * 0.55)], cut: false, wheel: w });
+      if (robot.weapon) this.wires.push({ id: 'wpn', name: 'WEAPON MOTOR WIRE', pts: [esc, v3(robot.weapon.c.x * 0.7, wy, 0)], cut: false });
+      this.wires.push({ id: 'ant', name: 'ANTENNA', pts: [v3(d.parts.rx[0], wy, d.parts.rx[2]), v3(d.parts.rx[0] - 0.035, wy, d.parts.rx[2])], cut: false });
+    }
+    for (const w of this.wires) { w.a = w.pts[0]; w.b = w.pts[w.pts.length - 1]; }
+    // inner faces of the panels a dent can push into the wiring
+    const rail = d.shapes.find((s) => s.tag === 'rail');
+    this.inner = { front: core.c[0] + core.h[0], back: core.c[0] - core.h[0], side: rail ? null : core.h[2] };
+    this.batBox = d.interior && d.interior.battery ? v3(d.interior.battery.s[0] / 2, 0.008, d.interior.battery.s[1] / 2) : v3(0.017, 0.008, 0.024);
     this.toe = { L: 0, R: 0 };       // frame bend: steering error of the wheels on each side [rad]
     this.weaponRub = 0;              // 0..1, a dent dragging on the weapon
     this.floorDrag = 0;
@@ -147,12 +157,30 @@ export class Deform {
     if (face === 'top' || face === 'bottom') {
       for (const wr of this.wires) {
         if (wr.cut) continue;
-        const dist = segDist2D(tip, wr.a, wr.b);
+        const dist = polyDist2D(tip, wr.pts);
         if (dist < dent.r * 0.7 && dent.d > 0.006 && M.rand() < 0.45 + (dent.d - 0.006) * 40) this.cut(wr);
+      }
+    } else {
+      // a side/front/back panel pushed in far enough reaches the wires that run close to it
+      const pl = face === 'front' ? this.inner.front : face === 'back' ? this.inner.back : this.inner.side;
+      if (pl !== null && pl !== undefined) {
+        for (const wr of this.wires) {
+          if (wr.cut || wr.kind === 'antenna') continue;
+          for (let i = 0; i < wr.pts.length - 1; i++) {
+            let hit = false;
+            for (let s = 1; s < 10 && !hit; s++) {
+              const x = wr.pts[i].x + (wr.pts[i + 1].x - wr.pts[i].x) * s / 10, z = wr.pts[i].z + (wr.pts[i + 1].z - wr.pts[i].z) * s / 10;
+              const gap = face === 'front' ? pl - x : face === 'back' ? x - pl : face === 'left' ? z + pl : pl - z;
+              const along = face === 'front' || face === 'back' ? Math.abs(z - tip.z) : Math.abs(x - tip.x);
+              if (along < dent.r * 0.8 && dent.d > gap + 0.001) hit = true;
+            }
+            if (hit) { if (M.rand() < 0.6) this.cut(wr); break; }
+          }
+        }
       }
     }
     // battery crushed
-    const bp = R.parts.battery, bh = v3(0.017, 0.008, 0.024);
+    const bp = R.parts.battery, bh = this.batBox;
     const inBat = Math.abs(tip.x - bp.x) < bh.x + dent.r * 0.4 && Math.abs(tip.z - bp.z) < bh.z + dent.r * 0.4;
     if (inBat) {
       const room = face === 'top' || face === 'bottom' ? 0.005 : face === 'back' ? 0.006 : 0.01;
@@ -168,11 +196,16 @@ export class Deform {
   cut(wr) {
     const R = this.r, M = R.m;
     wr.cut = true;
-    M.fx.push({ k: 'zap', r: R.idx, p: [(wr.a.x + wr.b.x) / 2, wr.a.y, (wr.a.z + wr.b.z) / 2] });
+    const mid = wr.pts[Math.floor(wr.pts.length / 2)];
+    M.fx.push({ k: 'zap', r: R.idx, p: [mid.x, mid.y, mid.z] });
     if (wr.id === 'bat') { R.bat.state = 'dead'; M.log(R, 'BATTERY LEAD CUT: NO POWER', 'bad'); }
     else if (wr.wheel) { wr.wheel.motor.dead = true; M.log(R, wr.name + ' CUT: MOTOR DEAD', 'bad'); }
     else if (wr.id === 'wpn' && R.weapon) { R.weapon.motor.dead = true; M.log(R, 'WEAPON MOTOR WIRE CUT', 'bad'); }
     else if (wr.id === 'ant') { R.rx.antennaCut = true; M.log(R, 'ANTENNA WIRE CUT: RADIO GLITCHING', 'warn'); }
+    else if (wr.id === 'batw' && R.weapon) { R.weapon.motor.dead = true; M.log(R, 'WEAPON POWER WIRE CUT: WEAPON DEAD', 'bad'); }
+    else if (wr.id === 'sig') { R.sigCut = true; M.log(R, 'DRIVE SIGNAL WIRE CUT: WHEELS STOPPED', 'bad'); }
+    else if (wr.id === 'sigw') { R.wsigCut = true; M.log(R, 'WEAPON SIGNAL WIRE CUT: WEAPON OFF', 'bad'); }
+    else if (wr.id === 'flip') { this.flipJam = true; M.log(R, 'FLIPPER SIGNAL WIRE CUT: FLIPPER DEAD', 'bad'); }
   }
 
   // a weapon hit bends the blade / drum teeth: from then on it is out of balance
@@ -183,6 +216,7 @@ export class Deform {
   }
 }
 
+function polyDist2D(p, pts) { let d = Infinity; for (let i = 0; i < pts.length - 1; i++) d = Math.min(d, segDist2D(p, pts[i], pts[i + 1])); return d; }
 // distance from p to segment ab, in the plate plane (x/z)
 function segDist2D(p, a, b) {
   const ab = v3(b.x - a.x, 0, b.z - a.z), ap = v3(p.x - a.x, 0, p.z - a.z);

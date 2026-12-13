@@ -78,7 +78,7 @@ export class Robot {
     } else this.weapon = null;
     // battery
     const b = d.battery || BATTERY_2S_650;
-    this.bat = { soc: 1, cap: b.ah * 3600, R: b.R, C: b.C, G: b.G, T: AMB, dmg: 0, I: 0, V: 8.4, state: 'ok', stateT: 0, cells: b.cells };
+    this.bat = { soc: 1, cap: b.ah * 3600, R: b.R, C: b.C, G: b.G, T: AMB, dmg: 0, I: 0, V: 4.2 * b.cells, state: 'ok', stateT: 0, cells: b.cells, maxA: b.maxA || 0 };
     this.rx = { dmg: 0, dead: false, drop: 0, brown: 0 };
     // armor
     this.armor = {}; for (const f in d.armor) this.armor[f] = { J: d.armor[f], max: d.armor[f], on: true };
@@ -147,6 +147,7 @@ export class Robot {
     // ESC low-voltage cutoff: throttle back when the pack sags
     const lvc = clamp((this.bat.V - 2.8 * this.bat.cells) / (0.4 * this.bat.cells), 0, 1);
     let L = clamp(thr + turn, -1, 1) * lvc, R = clamp(thr - turn, -1, 1) * lvc;
+    if (this.sigCut) L = R = 0;                       // drive ESC lost its signal: failsafe stops the wheels
     this.cmd = { L, R };
     // hinged wedge follows gravity; on DOORSTOP a servo lifts it: every press of the weapon button = one lift
     if (this.d.wedge) {
@@ -216,7 +217,7 @@ export class Robot {
         if (w.rub > 0 && !w.jam) { const Tr = w.rub * 0.07; T = Math.abs(T) <= Tr && Math.abs(wRoll) < 1 ? 0 : T - Math.sign(wRoll || T) * Tr; }
         let Fd = s * T / w.r;
         if (w.jam) { I = mot.dead ? 0 : clamp(Vm / mot.R, -mot.Imax, mot.Imax); Fd = -clamp(vl * 40, -0.8 * Fn, 0.8 * Fn); }
-        const mu = 0.95 * (1 - w.dmg * 0.4), lim = mu * Fn;
+        const mu = (this.d.mu || 0.95) * (1 - w.dmg * 0.4), lim = mu * Fn;
         w.omega = wRoll;
         if (!w.jam && Math.abs(Fd) > lim) {          // wheelspin: force limited by grip, motor spins to where its torque matches
           Fd = Math.sign(Fd) * lim * 0.88;
@@ -250,7 +251,7 @@ export class Robot {
     if (W) {
       const mot = W.motor; mot.I = 0;
       if (W.type === 'drum') W.dir = inv ? -1 : 1;          // the drum always kicks up
-      const want = ctrl && inp.weapon && !W.broken && !mot.dead;
+      const want = ctrl && inp.weapon && !W.broken && !mot.dead && !this.wsigCut;
       if (!want) W.onT = 0;
       W.on = want;
       if (want) {
@@ -291,7 +292,7 @@ export class Robot {
     // battery
     const bat = this.bat;
     bat.I = this.powered ? Ibat : 0;
-    const Rint = bat.R * (1 + bat.dmg * 4) * (bat.T < 15 ? 1.3 : 1);
+    const Rint = bat.R * (1 + bat.dmg * 4) * (bat.T < 15 ? 1.3 : 1) * (bat.maxA && bat.I > bat.maxA ? 1 + (bat.I / bat.maxA - 1) * 2 : 1);   // pulled past its C rating, the pack sags and heats much more
     bat.soc = Math.max(0, bat.soc - bat.I * dt / bat.cap);
     bat.V = this.powered || bat.state === 'ok' ? Math.max(0, bat.cells * cellOCV(bat.soc) - bat.I * Rint) : 0;
     if (bat.soc <= 0.002 && bat.state === 'ok') { bat.state = 'dead'; this.log('flat', 'BATTERY FLAT', 'bad'); }
@@ -318,7 +319,7 @@ export class Robot {
     mot.heat(dt);
     if (mot.T > 110 && !mot.warned) { mot.warned = true; this.m.log(this, name + ' OVERHEATING', 'warn'); }
     if (mot.T < 90) mot.warned = false;
-    if (mot.T > 165) { mot.dead = true; this.m.log(this, name + ' BURNED OUT', 'bad'); this.smoke = 1; }
+    if (mot.T > (mot.Tburn || 165)) { mot.dead = true; this.m.log(this, name + ' BURNED OUT', 'bad'); this.smoke = 1; }
   }
 
   puncture(why) {

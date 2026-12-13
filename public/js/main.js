@@ -19,8 +19,9 @@ const params = new URLSearchParams(location.search);
 const SLOT_NAMES = ['MY BAR', 'MY DRUM', 'MY FLIPPER'];
 function slots() {
   const s = store.get('garage', null);
-  if (Array.isArray(s) && s.length === 3) return s.map((b, i) => (b && GR.LAYOUTS[b.layout] ? b : { ...GR.clone(GR.STOCK[['bar', 'drum', 'wedge'][i]]), name: SLOT_NAMES[i] }));
-  return ['bar', 'drum', 'wedge'].map((l, i) => ({ ...GR.clone(GR.STOCK[l]), name: SLOT_NAMES[i] }));
+  // builds from older versions of the garage (other part names) start again from the stock robot
+  if (Array.isArray(s) && s.length === 3) return s.map((b, i) => (GR.validShape(b) ? b : { ...GR.stock(b && GR.LAYOUTS[b.layout] ? b.layout : ['bar', 'drum', 'wedge'][i]), name: (b && b.name) || SLOT_NAMES[i] }));
+  return ['bar', 'drum', 'wedge'].map((l, i) => ({ ...GR.stock(l), name: SLOT_NAMES[i] }));
 }
 function registerSlots() { slots().forEach((b, i) => { try { GR.register('my' + i, b); DESIGNS['my' + i].set = 3; DESIGNS['my' + i].valid = GR.validBuild(b); } catch (e) { console.warn('bad garage slot', i, e); } }); }
 registerSlots();
@@ -243,64 +244,185 @@ function pickDuo() {
   el.querySelector('[data-go]').onclick = () => { store.set('robot', a); store.set('robot2', b); G.mode = 'duo'; closeUi(); startMatch({ robots: [a, b], names: ['RED', 'BLUE'], ctrl: ['p1', 'p2'], you: [0, 1] }); };
 }
 
-// ---------------------------------------------------------------- GARAGE: your own robot from parts
-function garage(slot) {
-  const all = slots(); let b = GR.clone(all[slot]);
-  const chips = (key, opts, cur, attr = '') => `<div class="row g-row" data-opt="${key}" ${attr}>${opts.map(([k, t]) => `<button class="chip ${String(k) === String(cur) ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
-  const draw = () => {
-    const a = GR.analyze(b), L = b.layout, spin = L !== 'wedge';
+// ---------------------------------------------------------------- GARAGE: your own robot from real parts
+const GTUT = [
+  ['FRAME LAYOUT', 'Start with the frame: a BAR SPINNER, a DRUM or a FLIPPER. Each one needs different things: the GUIDE tab tells you what.'],
+  ['WEIGHT AND BUDGET', 'The two bars on the right must stay green: 500 g and the parts budget. You can’t have the best of everything, so decide what your robot is good at.'],
+  ['REAL PARTS', 'Every part has its real datasheet numbers. Press ? next to a section to learn what RPM, stall current, KV, mAh and C mean.'],
+  ['INSIDE: PARTS AND WIRES', 'In the INSIDE tab drag the battery and the boards where you want them, and drag the round handles to route the wires. Heavy parts move the balance; a wire close to a panel can be cut by a dent; a part close to the edge gets hit first.'],
+  ['CHECKLIST', 'The checklist shows what your robot still needs. When it’s green: SAVE + TEST FIGHT.'],
+];
+function garage(slot, tab) {
+  const all = slots(); let b = GR.clone(all[slot]); GR.autoPlace(b);
+  let curTab = tab || store.get('garageTab', 'parts'), sel = 'battery', help = {};
+  const P = GR.PARTS;
+  const chips = (key, opts, cur) => `<div class="row g-row" data-opt="${key}">${opts.map(([k, t]) => `<button class="chip ${String(k) === String(cur) ? 'on' : ''}" data-k="${k}">${t}</button>`).join('')}</div>`;
+  const pick = (key, list, cur, cols) => `<table class="pick" data-opt="${key}"><tr>${cols.map((c) => `<th>${c[0]}</th>`).join('')}<th>g</th><th>$</th></tr>${Object.entries(list).map(([k, x]) => `<tr class="${String(k) === String(cur) ? 'on' : ''}" data-k="${k}">${cols.map((c) => `<td>${c[1](x)}</td>`).join('')}<td>${x.g}</td><td>${x.usd}</td></tr>`).join('')}</table>${list[cur] && list[cur].note ? `<p class="g-note">${list[cur].note}</p>` : ''}`;
+  const sec = (title, hk, body) => `<h3>${title}${hk ? ` <button class="qm" data-help="${hk}">?</button>` : ''}</h3>${hk && help[hk] ? `<p class="g-help">${GR.SPEC_HELP[hk]}</p>` : ''}${body}`;
+  const partsTab = () => {
+    const L = b.layout, spin = L !== 'wedge';
+    const armorRows = Object.keys(GR.GROUPS).map((g) => { const [m, t] = b.armor[g]; return `<h4>${GR.GROUP_NAMES[g]}</h4>${chips('mat:' + g, Object.entries(GR.MATERIALS).map(([k, x]) => [k, x.short]), m)}${chips('t:' + g, GR.MATERIALS[m].t.map((x) => [x, x + ' mm']), t)}`; }).join('');
+    return `<h3>NAME</h3><input class="txt" data-nm maxlength="12" value="${(b.name || '').toUpperCase()}">`
+      + sec('FRAME LAYOUT', null, chips('layout', Object.entries(GR.LAYOUTS).map(([k, x]) => [k, x.name]), L))
+      + sec('FRAME MATERIAL', 'frame', chips('frame', Object.entries(GR.FRAMES).map(([k, x]) => [k, x.name]), b.frame) + `<p class="g-note">${GR.FRAMES[b.frame].note}</p>`)
+      + sec('ARMOR', 'armor', armorRows)
+      + sec('DRIVE MOTORS', 'drive', pick('drive', P.DRIVE_MOTORS, b.drive, [['MOTOR', (x) => x.name], ['RPM', (x) => x.rpm], ['STALL', (x) => x.stall + ' A'], ['RATED', (x) => x.v + ' V']]))
+      + sec('DRIVE ESC', 'desc', pick('desc', P.DRIVE_ESCS, b.desc, [['ESC', (x) => x.name], ['PER SIDE', (x) => x.amps + ' A']]))
+      + sec('WHEELS', 'wheels', pick('wheels', P.WHEELS, b.wheels, [['WHEEL', (x) => x.name], ['GRIP', (x) => x.mu]]))
+      + sec('BATTERY', 'battery', pick('battery', P.BATTERIES, b.battery, [['PACK', (x) => x.name], ['VOLTS', (x) => (x.s * 3.7).toFixed(1)], ['MAX A', (x) => Math.round(x.mah * x.c / 1000)]]))
+      + (spin ? sec('WEAPON MOTOR', 'wmotor', pick('wmotor', P.WEAPON_MOTORS, b.wmotor, [['MOTOR', (x) => x.name], ['KV', (x) => x.kv], ['Ω', (x) => x.rm], ['MAX A', (x) => x.imax]]))
+        + sec('WEAPON ESC', 'wesc', pick('wesc', P.WEAPON_ESCS, b.wesc, [['ESC', (x) => x.name], ['AMPS', (x) => x.amps]]))
+        + sec('BELT', 'belt', chips('belt', Object.entries(P.BELTS).map(([k, x]) => [k, x.name]), b.belt))
+        + sec('WEAPON', 'weapon', chips('wmat', Object.entries(P.WEAPON_MATS).map(([k, x]) => [k, x.name]), b.wmat)
+          + (L === 'bar' ? `<h4>LENGTH</h4>${chips('bar.len', P.BAR_LEN.map((x) => [x, x + ' mm']), b.bar.len)}<h4>THICKNESS</h4>${chips('bar.t', P.BAR_T.map((x) => [x, x + ' mm']), b.bar.t)}`
+            : `<h4>DIAMETER</h4>${chips('drum.d', P.DRUM_D.map((x) => [x, 'Ø' + x + ' mm']), b.drum.d)}<h4>WIDTH</h4>${chips('drum.w', P.DRUM_W.map((x) => [x, x + ' mm']), b.drum.w)}<h4>WALL</h4>${chips('drum.wall', P.DRUM_WALL.map((x) => [x, x + ' mm']), b.drum.wall)}`))
+        : sec('FLIPPER', null, pick('flip', P.FLIPPERS, b.flip, [['FLIPPER', (x) => x.name], ['FORCE', (x) => x.torque + ' N·m']])));
+  };
+  // ---- the INSIDE tab: a top view of the frame in mm (robot front up)
+  const layoutSvg = (a) => {
+    const G = GR.frameGeom(b), X = (x) => (-x * 1000).toFixed(1), Z = (z) => (z * 1000).toFixed(1);
+    const rect = (x0, x1, z0, z1, attrs) => `<rect x="${Z(z0)}" y="${X(x1)}" width="${((z1 - z0) * 1000).toFixed(1)}" height="${((x1 - x0) * 1000).toFixed(1)}" ${attrs}/>`;
+    let s = '';
+    const d0 = DESIGNS[GR.LAYOUTS[b.layout].base], ch = d0.shapes.find((q) => q.tag === 'chassis');
+    // weapon
+    if (b.layout === 'bar') { const r = b.bar.len / 2000; s += `<circle cx="0" cy="${X(0.085)}" r="${(r * 1000).toFixed(1)}" class="sweep"/>` + rect(0.085 - 0.01, 0.085 + 0.01, -r, r, 'class="wpn"'); }
+    if (b.layout === 'drum') { const ro = b.drum.d / 2000, W = b.drum.w / 2000, c = 0.051 + ro; s += rect(c - ro, c + ro, -W, W, 'class="wpn"'); }
+    if (b.layout === 'wedge') { const h = d0.wedge.hinge[0]; s += rect(h, d0.wedge.tip[0], -ch.h[2], ch.h[2], 'class="wpn"'); }
+    // rails and wheels
+    for (const q of d0.shapes.filter((q) => q.tag === 'rail')) s += rect(q.c[0] - q.h[0], q.c[0] + q.h[0], q.c[2] - q.h[2], q.c[2] + q.h[2], 'class="rail"');
+    for (const w of G.wheels) s += rect(w.x - w.r, w.x + w.r, w.z - w.w / 2, w.z + w.w / 2, 'class="whl"');
+    // frame
+    s += rect(G.cx - G.hx, G.cx + G.hx, -G.hz, G.hz, 'class="frm"') + rect(G.room.x0, G.room.x1, G.room.z0, G.room.z1, 'class="room"');
+    for (const k of G.keep) s += rect(k.x0, k.x1, k.z0, k.z1, 'class="keep"') + `<text x="${Z((k.z0 + k.z1) / 2)}" y="${X((k.x0 + k.x1) / 2)}" class="kl">${k.name.replace(' MOTOR', '').replace('WEAPON ', 'WPN ').replace('FLIPPER ', 'FLIP ')}</text>`;
+    // wires (under the parts), then the parts, then the wire handles on top
+    const risk = Object.fromEntries(GR.wireRisk(b).map((r) => [r.id, r])), WL = GR.wireList(b), dang = (w) => risk[w.id] && risk[w.id].gap < 0.009 && risk[w.id].face;
+    for (const w of WL) s += `<polyline points="${w.pts.map((p) => Z(p[1]) + ',' + X(p[0])).join(' ')}" class="wire w-${w.kind} ${dang(w) ? 'risk' : ''}"/>`;
+    const bad = new Set(GR.placeIssues(b).map((i) => i.k));
+    for (const k of GR.compList(b)) {
+      const r = GR.rectOf(b, k);
+      s += `<g class="comp c-${k} ${bad.has(k) ? 'bad' : ''} ${sel === k ? 'sel' : ''}" data-drag="comp:${k}">` + rect(r.x0, r.x1, r.z0, r.z1, '') + `<text x="${Z((r.z0 + r.z1) / 2)}" y="${X((r.x0 + r.x1) / 2)}">${{ battery: 'LIPO', esc: 'ESC', wesc: 'W-ESC', rx: 'RX' }[k]}</text></g>`;
+    }
+    for (const w of WL) {
+      const h = w.kind === 'antenna' ? w.b : w.mid, dg = dang(w);
+      s += `<circle cx="${Z(h[1])}" cy="${X(h[0])}" r="2.4" class="hdl ${dg ? 'risk' : ''}" data-drag="${w.kind === 'antenna' ? 'ant' : 'wire:' + w.id}"><title>${w.name}${dg ? ' — ' + Math.round(risk[w.id].gap * 1000) + ' mm from the ' + risk[w.id].face + ' panel' : ''}</title></circle>`;
+    }
+    // centre of mass (the simulation's body origin) and the axle
+    const cg = a.shift;
+    if (G.wheels.length === 2) s += `<line x1="-80" x2="80" y1="${X(G.wheels[0].x)}" y2="${X(G.wheels[0].x)}" class="axle"/>`;
+    s += `<g class="cog" transform="translate(${Z(cg[1])},${X(cg[0])})"><circle r="4"/><path d="M-4 0H4M0 -4V4"/></g>`;
+    const front = b.layout === 'bar' ? 0.085 + b.bar.len / 2000 : b.layout === 'drum' ? 0.051 + b.drum.d / 1000 : d0.wedge.tip[0];
+    const back = Math.min(G.cx - G.hx, ...G.wheels.map((w) => w.x - w.r)) - 0.008, top = -(front * 1000 + 14);
+    return `<svg class="g-svg" viewBox="-100 ${top.toFixed(0)} 200 ${(-back * 1000 - top).toFixed(0)}" data-svg>${s}<text x="0" y="${(top + 8).toFixed(0)}" class="front">▲ FRONT</text></svg>`;
+  };
+  const insideTab = (a) => `<div class="g-inside">${layoutSvg(a)}<div class="g-legend">
+      <p><b>DRAG</b> the battery and the boards. <b>DOUBLE-CLICK</b> one to turn it 90°. Drag the <b>round handles</b> to route the wires.</p>
+      <p><span class="lg l-power"></span>POWER <span class="lg l-motor"></span>MOTORS <span class="lg l-signal"></span>SIGNAL <span class="lg l-antenna"></span>ANTENNA <span class="lg l-risk"></span>CLOSE TO A PANEL</p>
+      <p>⊕ = CENTRE OF MASS${b.layout === 'bar' ? ' · the line is the wheel axle: keep ⊕ just in front of it' : ''}. A dent pushes panels in by up to ~18 mm: what sits close to a panel gets crushed or cut first.</p>
+      <div class="row" style="gap:6px"><button class="btn ghost sm" data-rot>TURN ${GR.COMP_NAMES[sel]} 90°</button><button class="btn ghost sm" data-unroute>STRAIGHTEN ALL WIRES</button><button class="btn ghost sm" data-autoplace>DEFAULT LAYOUT</button></div></div></div>`;
+  const guideTab = (a) => `<h3>WHAT A ${GR.LAYOUTS[b.layout].short} NEEDS</h3><ul class="g-guide">${GR.LAYOUTS[b.layout].guide.map((t) => `<li>${t}</li>`).join('')}</ul>
+      <h3>YOUR CHECKLIST</h3><ul class="g-check">${a.checks.map((c) => `<li class="${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'} ${c.t}</li>`).join('')}</ul>
+      <h3>WHAT THE NUMBERS MEAN</h3><dl class="g-dl">${Object.entries(GR.SPEC_HELP).map(([k, t]) => `<dt>${{ drive: 'DRIVE MOTORS', desc: 'DRIVE ESC', wheels: 'WHEELS', battery: 'BATTERY', wmotor: 'WEAPON MOTOR', wesc: 'WEAPON ESC', belt: 'BELT', weapon: 'WEAPON', armor: 'ARMOR', frame: 'FRAME' }[k]}</dt><dd>${t}</dd>`).join('')}</dl>
+      <button class="btn ghost sm" data-tut>SHOW THE TUTORIAL AGAIN</button>`;
+  let el, a;
+  const sideHtml = () => {
     const bar = (v, max, unit, bad) => `<div class="g-meter ${bad ? 'over' : ''}"><i style="width:${Math.min(100, (v / max) * 100)}%"></i><b>${v} ${unit} / ${max} ${unit}</b></div>`;
-    const st = [['TOP SPEED', a.speed / 3, a.speed.toFixed(2) + ' m/s'], ['PUSH', a.push / 6, a.push.toFixed(1) + ' N'], ['WEAPON', a.wpnE / 110, spin ? Math.round(a.wpnE) + ' J' : 'FLIPPER'], ['SPIN-UP', spin ? 1 - Math.min(1, a.spin / 3.5) : 0, spin ? a.spin.toFixed(1) + ' s' : '—'], ['ARMOR', a.armorJ / 600, a.armorJ + ' J']];
-    const armorRows = Object.keys(GR.GROUPS).map((g) => {
-      const [m, t] = b.armor[g];
-      return `<h4>${GR.GROUP_NAMES[g]}</h4>${chips('mat:' + g, Object.entries(GR.MATERIALS).map(([k, x]) => [k, x.name.replace(' (3D PRINT)', '').replace(' (FLEXIBLE PRINT)', '')]), m)}${chips('t:' + g, GR.MATERIALS[m].t.map((x) => [x, x + ' mm']), t)}`;
-    }).join('');
-    const el = screen(`<div class="panel garage"><div class="spread"><h2>GARAGE · <span>BUILD YOUR OWN</span></h2><button class="btn ghost sm" data-back>← BACK</button></div>
-      <div class="row" data-slot>${all.map((x, i) => `<button class="chip ${i === slot ? 'on' : ''}" data-k="${i}">SLOT ${i + 1} · ${(x.name || '').toUpperCase()}</button>`).join('')}</div>
-      <div class="g-grid"><div class="g-parts">
-        <h3>NAME</h3><input class="txt" data-nm maxlength="12" value="${(b.name || '').toUpperCase()}">
-        <h3>FRAME LAYOUT</h3>${chips('layout', Object.entries(GR.LAYOUTS).map(([k, x]) => [k, x.name]), L)}
-        <h3>FRAME MATERIAL</h3>${chips('frame', Object.entries(GR.FRAMES).map(([k, x]) => [k, x.name]), b.frame)}<p class="g-note">${GR.FRAMES[b.frame].note}</p>
-        <h3>ARMOR</h3>${armorRows}
-        <h3>DRIVE MOTORS</h3>${chips('drive', Object.entries(GR.DRIVE).map(([k, x]) => [k, x.name]), b.drive)}<p class="g-note">${GR.DRIVE[b.drive].note}</p>
-        <h3>GEARING</h3>${chips('gear', Object.entries(GR.GEAR).map(([k, x]) => [k, x.name]), b.gear)}
-        <h3>BATTERY</h3>${chips('battery', Object.entries(GR.BATTERIES).map(([k, x]) => [k, x.name]), b.battery)}
-        ${spin ? `<h3>WEAPON MOTOR</h3>${chips('wmotor', Object.entries(GR.WMOTOR).map(([k, x]) => [k, x.name]), b.wmotor)}<p class="g-note">${GR.WMOTOR[b.wmotor].note}</p>
-        <h3>WEAPON ESC</h3>${chips('wesc', Object.entries(GR.WESC).map(([k, x]) => [k, x.name]), b.wesc)}
-        <h3>WEAPON SIZE</h3>${chips('wsize', Object.entries(GR.WSIZE[L]).map(([k, x]) => [k, x.name]), b.wsize)}`
-        : `<h3>FLIPPER</h3>${chips('flip', Object.entries(GR.FLIP).map(([k, x]) => [k, x.name]), b.flip)}`}
-      </div><div class="g-side">
-        <h3>WEIGHT</h3>${bar(a.g, GR.MAX_G, 'g', a.g > GR.MAX_G)}
-        <h3>PARTS BUDGET</h3>${bar(a.usd, GR.BUDGET, '$', a.usd > GR.BUDGET)}
-        <div class="g-stats">${st.map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.max(0, Math.min(1, f)) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</div>
-        <div class="g-warn">${a.warnings.map((w) => `<div class="${w.lvl}">${w.t}</div>`).join('') || '<div class="ok">READY TO FIGHT</div>'}</div>
-        <details class="g-bill"><summary>PARTS LIST</summary>${a.lines.map((l) => `<div><span>${l.name}</span><b>${Math.round(l.g)} g · $${Math.round(l.usd)}</b></div>`).join('')}</details>
-        <div class="row" style="margin-top:14px;gap:8px"><button class="btn ghost sm" data-reset>RESET TO STOCK</button><button class="btn y" data-save ${a.ok ? '' : 'disabled'}>SAVE</button><button class="btn red" data-test ${a.ok ? '' : 'disabled'}>SAVE + TEST FIGHT</button></div>
-      </div></div></div>`);
-    el.querySelector('.g-parts').scrollTop = scroll;
-    el.querySelector('.g-parts').addEventListener('scroll', (e) => (scroll = e.target.scrollTop));
-    el.querySelector('[data-nm]').oninput = (e) => (b.name = e.target.value.toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 12));
-    el.querySelectorAll('[data-slot] [data-k]').forEach((x) => (x.onclick = () => garage(+x.dataset.k)));
-    el.querySelectorAll('[data-opt]').forEach((row) => row.querySelectorAll('[data-k]').forEach((x) => (x.onclick = () => {
-      const [what, g] = row.dataset.opt.split(':'), v = x.dataset.k;
-      if (what === 'layout') { if (v !== b.layout) b = { ...GR.clone(GR.STOCK[v]), name: b.name, armor: b.armor }; }
-      else if (what === 'mat') { const ts = GR.MATERIALS[v].t; const cur = b.armor[g][1]; b.armor[g] = [v, ts.reduce((p, q) => (Math.abs(q - cur) < Math.abs(p - cur) ? q : p), ts[0])]; }
-      else if (what === 't') b.armor[g][1] = +v;
-      else if (what === 'wesc') b.wesc = +v;
-      else b[what] = v;
-      draw();
-    })));
-    el.querySelector('[data-back]').onclick = home;
-    el.querySelector('[data-reset]').onclick = () => { b = { ...GR.clone(GR.STOCK[b.layout]), name: b.name }; draw(); };
-    const save = () => { const s2 = slots(); s2[slot] = { ...b, name: (b.name || SLOT_NAMES[slot]).toUpperCase() }; store.set('garage', s2); registerSlots(); };
-    el.querySelector('[data-save]').onclick = () => { if (!GR.analyze(b).ok) return; save(); hud.toast('SAVED'); garage(slot); };
-    el.querySelector('[data-test]').onclick = () => {
+    const spin = b.layout !== 'wedge';
+    const st = [['TOP SPEED', a.speed / 3, a.speed.toFixed(2) + ' m/s'], ['PUSH', a.push / 6, a.push.toFixed(1) + ' N'], ['WEAPON', a.wpnE / 110, spin ? Math.round(a.wpnE) + ' J' : 'FLIPPER'], ['SPIN-UP', spin ? 1 - Math.min(1, a.spin / 3.5) : 0, spin ? a.spin.toFixed(1) + ' s' : '—'], ['ARMOR', a.armorJ / 600, a.armorJ + ' J'], ['BATTERY', a.minutes / 8, a.minutes.toFixed(1) + ' min']];
+    const nOk = a.checks.filter((c) => c.ok).length;
+    return `<h3>WEIGHT</h3>${bar(a.g, GR.MAX_G, 'g', a.g > GR.MAX_G)}<h3>PARTS BUDGET</h3>${bar(a.usd, GR.BUDGET, '$', a.usd > GR.BUDGET)}
+      <div class="g-stats">${st.map(([l, f, t]) => `<div class="stat"><span>${l}</span><div class="bar"><i style="width:${Math.round(Math.max(0, Math.min(1, f)) * 100)}%"></i></div><b>${t}</b></div>`).join('')}</div>
+      <div class="g-cl ${nOk === a.checks.length ? 'all' : ''}" data-gotab="guide">CHECKLIST ${nOk}/${a.checks.length}${a.checks.filter((c) => !c.ok).slice(0, 3).map((c) => `<div>✗ ${c.t}</div>`).join('')}</div>
+      <div class="g-warn">${a.warnings.map((w) => `<div class="${w.lvl}">${w.t}</div>`).join('') || '<div class="ok">READY TO FIGHT</div>'}</div>
+      <details class="g-bill"><summary>PARTS LIST</summary>${a.lines.map((l) => `<div><span>${l.name}</span><b>${Math.round(l.g)} g · $${Math.round(l.usd)}</b></div>`).join('')}</details>
+      <div class="row" style="margin-top:14px;gap:8px"><button class="btn ghost sm" data-reset>RESET TO STOCK</button><button class="btn y" data-save ${a.ok ? '' : 'disabled'}>SAVE</button><button class="btn red" data-test ${a.ok ? '' : 'disabled'}>SAVE + TEST FIGHT</button></div>`;
+  };
+  const save = () => { const s2 = slots(); s2[slot] = { ...GR.clone(b), name: (b.name || SLOT_NAMES[slot]).toUpperCase() }; store.set('garage', s2); registerSlots(); };
+  const bindSide = () => {
+    const sd = el.querySelector('.g-side');
+    sd.querySelector('[data-reset]').onclick = () => { b = { ...GR.stock(b.layout), name: b.name }; draw(); };
+    sd.querySelector('[data-save]').onclick = () => { if (!GR.analyze(b).ok) return; save(); hud.toast('SAVED'); garage(slot, curTab); };
+    sd.querySelector('[data-test]').onclick = () => {
       if (!GR.analyze(b).ok) return; save(); const k = 'my' + slot; store.set('robot', k);
       G.mode = 'bot'; closeUi(); startMatch({ robots: [k, 'thumper'], names: ['YOU', 'TARGET · THUMPER'], ctrl: ['solo', 'bot'], level: 'dummy', you: [0] });
     };
+    sd.querySelector('[data-gotab]').onclick = () => { curTab = 'guide'; draw(); };
   };
-  let scroll = 0;
+  const refreshInside = () => { a = GR.analyze(b); el.querySelector('[data-svg]').outerHTML = layoutSvg(a); el.querySelector('.g-side').innerHTML = sideHtml(); bindSide(); bindSvg(); };
+  const bindSvg = () => {
+    const svg = el.querySelector('[data-svg]'); if (!svg) return;
+    svg.querySelectorAll('[data-drag]').forEach((n) => {
+      n.onpointerdown = (ev) => {
+        ev.preventDefault();
+        const what = n.dataset.drag, m = svg.getScreenCTM().inverse();
+        const pt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(m); return [-q.y / 1000, q.x / 1000]; };
+        const p0 = pt(ev);
+        let orig = null;
+        if (what.startsWith('comp:')) { sel = what.slice(5); orig = b.place[sel].slice(); }
+        const mv = (e) => {
+          const p = pt(e), sn = (x) => Math.round(x * 1000) / 1000;
+          const R = GR.frameGeom(b).room, cl = (q) => [sn(Math.max(R.x0, Math.min(R.x1, q[0]))), sn(Math.max(R.z0, Math.min(R.z1, q[1])))];
+          if (what.startsWith('comp:')) b.place[sel] = [sn(orig[0] + p[0] - p0[0]), sn(orig[1] + p[1] - p0[1]), orig[2] || 0];
+          else if (what === 'ant') b.ant = cl(p);
+          else { b.wires = b.wires || {}; b.wires[what.slice(5)] = cl(p); }
+          refreshInside();
+        };
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); refreshInside(); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+        if (what.startsWith('comp:')) refreshInside();
+      };
+      if (n.dataset.drag.startsWith('comp:')) n.ondblclick = () => { const k = n.dataset.drag.slice(5); b.place[k][2] = b.place[k][2] ? 0 : 1; sel = k; refreshInside(); };
+    });
+  };
+  const draw = () => {
+    store.set('garageTab', curTab);
+    a = GR.analyze(b);
+    const sc = el ? (el.querySelector('.g-main') || {}).scrollTop || 0 : 0;
+    el = screen(`<div class="panel garage"><div class="spread"><h2>GARAGE · <span>BUILD YOUR OWN</span></h2><div class="row" style="gap:8px"><button class="btn ghost sm" data-tut>? HOW TO BUILD</button><button class="btn ghost sm" data-back>← BACK</button></div></div>
+      <div class="row" data-slot>${all.map((x, i) => `<button class="chip ${i === slot ? 'on' : ''}" data-k="${i}">SLOT ${i + 1} · ${(x.name || '').toUpperCase()}</button>`).join('')}</div>
+      <div class="g-grid"><div><div class="g-tabs">${[['parts', 'PARTS'], ['inside', 'INSIDE: LAYOUT + WIRING'], ['guide', 'GUIDE + CHECKLIST']].map(([k, t]) => `<button class="chip ${k === curTab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+        <div class="g-main">${curTab === 'parts' ? partsTab() : curTab === 'inside' ? insideTab(a) : guideTab(a)}</div></div>
+      <div class="g-side">${sideHtml()}</div></div></div>`);
+    el.querySelector('.g-main').scrollTop = sc;
+    el.querySelector('[data-back]').onclick = home;
+    el.querySelectorAll('[data-tut]').forEach((x) => (x.onclick = () => tutorial(0)));
+    el.querySelectorAll('[data-slot] [data-k]').forEach((x) => (x.onclick = () => garage(+x.dataset.k, curTab)));
+    el.querySelectorAll('[data-tab]').forEach((x) => (x.onclick = () => { curTab = x.dataset.tab; el.querySelector('.g-main').scrollTop = 0; draw(); }));
+    el.querySelectorAll('[data-help]').forEach((x) => (x.onclick = () => { help[x.dataset.help] = !help[x.dataset.help]; draw(); }));
+    const nm = el.querySelector('[data-nm]'); if (nm) nm.oninput = (e) => (b.name = e.target.value.toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 12));
+    el.querySelectorAll('[data-opt]').forEach((row) => row.querySelectorAll('[data-k]').forEach((x) => (x.onclick = () => {
+      const [what, g] = row.dataset.opt.split(':'), v = x.dataset.k;
+      if (what === 'layout') { if (v !== b.layout) b = { ...GR.stock(v), name: b.name, armor: b.armor }; }
+      else if (what === 'mat') { const ts = GR.MATERIALS[v].t; const cur = b.armor[g][1]; b.armor[g] = [v, ts.reduce((p, q) => (Math.abs(q - cur) < Math.abs(p - cur) ? q : p), ts[0])]; }
+      else if (what === 't') b.armor[g][1] = +v;
+      else if (what.includes('.')) { const [o, f] = what.split('.'); b[o][f] = +v; }
+      else if (what === 'belt') b.belt = +v;
+      else b[what] = v;
+      GR.autoPlace(b);
+      draw();
+    })));
+    const ins = el.querySelector('.g-inside');
+    if (ins) {
+      ins.querySelector('[data-rot]').onclick = () => { b.place[sel][2] = b.place[sel][2] ? 0 : 1; refreshInside(); };
+      ins.querySelector('[data-unroute]').onclick = () => { b.wires = {}; delete b.ant; refreshInside(); };
+      ins.querySelector('[data-autoplace]').onclick = () => { b.place = null; b.wires = {}; delete b.ant; GR.autoPlace(b); refreshInside(); };
+      bindSvg();
+    }
+    bindSide();
+  };
+  const tutorial = (i) => {
+    const old = document.querySelector('.g-tut'); if (old) old.remove();
+    if (i >= GTUT.length) { store.set('garageTut', true); return; }
+    const t = document.createElement('div'); t.className = 'g-tut';
+    t.innerHTML = `<div class="box"><div class="n">${i + 1} / ${GTUT.length}</div><h3>${GTUT[i][0]}</h3><p>${GTUT[i][1]}</p><div class="row end" style="gap:8px"><button class="btn ghost sm" data-skip>SKIP</button><button class="btn y sm" data-next>${i === GTUT.length - 1 ? 'GOT IT' : 'NEXT'}</button></div></div>`;
+    ui.appendChild(t);
+    if (i === 3 && curTab !== 'inside') { curTab = 'inside'; draw(); ui.appendChild(t); }
+    if (i === 4 && curTab !== 'guide') { curTab = 'guide'; draw(); ui.appendChild(t); }
+    t.querySelector('[data-next]').onclick = () => tutorial(i + 1);
+    t.querySelector('[data-skip]').onclick = () => tutorial(GTUT.length);
+    t.querySelector('[data-next]').focus();
+  };
   draw();
+  if (!store.get('garageTut', false)) tutorial(0);
 }
 
 function how() {

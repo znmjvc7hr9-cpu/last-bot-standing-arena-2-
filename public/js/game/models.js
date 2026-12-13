@@ -122,19 +122,34 @@ export function buildRobot(key, team) {
   const bright = (c, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0.1 });
   const floorY = -hy + 0.004;
   ins.add(box(hx * 2 - 0.01, 0.0015, hz * 2 - 0.01, M.black, cx, floorY, 0, 0));                  // dark frame floor
-  const bp = d.parts.battery;
-  const pack = box(0.032, 0.015, 0.046, bright(0xffc400, 0.45), bp[0], floorY + 0.0085, 0, 0.003); ins.add(pack);   // LiPo in yellow wrap
-  pack.add(box(0.033, 0.0155, 0.01, bright(0x111111), 0, 0, 0.012, 0.002));                         // label band
-  // two ESC boards and the receiver
-  for (const s of [-1, 1]) {
-    const b = box(0.026, 0.003, 0.02, bright(0x18a84a, 0.6), cx + 0.012, floorY + 0.004, s * 0.018, 0); ins.add(b);
-    for (let k = 0; k < 3; k++) b.add(box(0.004, 0.002, 0.004, M.black, -0.008 + k * 0.007, 0.002, 0, 0));
-  }
-  const rxp = d.parts.rx; ins.add(box(0.018, 0.008, 0.012, bright(0x222222), rxp[0], floorY + 0.005, rxp[2], 0.001));
-  const ant = cyl(0.0007, 0.05, bright(0xff7a00), 6); ant.rotation.z = Math.PI / 2; ant.position.set(rxp[0] - 0.02, floorY + 0.01, rxp[2]); ins.add(ant);
-  // wire runs from the pack to the boards
   const red = bright(0xff2020, 0.4), blk = bright(0x0a0a0a, 0.4);
-  for (const [i, m] of [[0, red], [1, blk], [2, red], [3, blk]]) { const w = cyl(0.0014, hx * 1.3, m, 6); w.rotation.z = Math.PI / 2; w.position.set(cx, floorY + 0.016, -0.009 + i * 0.006); ins.add(w); }
+  if (d.interior) {
+    // garage robot: the parts sit where the builder put them, the wires run where they were routed
+    const I = d.interior, bi = I.battery;
+    const pack = box(bi.s[0], 0.015, bi.s[1], bright(0xffc400, 0.45), bi.p[0], floorY + 0.0085, bi.p[1], 0.003); ins.add(pack);
+    pack.add(box(bi.s[0] + 0.001, 0.0155, Math.min(bi.s[0], bi.s[1]) * 0.25, bright(0x111111), 0, 0, 0, 0.002));
+    for (const k of ['esc', 'wesc']) if (I[k]) { const e = I[k], bd = box(e.s[0], 0.003, e.s[1], bright(k === 'esc' ? 0x18a84a : 0x1f6fd6, 0.6), e.p[0], floorY + 0.004, e.p[1], 0); ins.add(bd); for (let q = 0; q < 3; q++) bd.add(box(0.004, 0.002, 0.004, M.black, (q - 1) * e.s[0] * 0.28, 0.002, 0, 0)); }
+    ins.add(box(I.rx.s[0], 0.008, I.rx.s[1], bright(0x222222), I.rx.p[0], floorY + 0.005, I.rx.p[1], 0.001));
+    const col = { power: [red, blk], motor: [bright(0x2a7fff, 0.4), bright(0xffd400, 0.4)], signal: [bright(0xf2f2f2, 0.5)], antenna: [bright(0xff7a00, 0.4)] };
+    const tube = (pts, m, y, r) => { const c = new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(q[0], y, q[1])), false, 'catmullrom', 0.2); ins.add(new THREE.Mesh(new THREE.TubeGeometry(c, Math.max(6, pts.length * 8), r, 5, false), m)); };
+    for (const w of d.wiring || []) {
+      const ms = col[w.kind] || [red], y = floorY + (w.kind === 'antenna' ? 0.011 : w.kind === 'signal' ? 0.014 : 0.017);
+      ms.forEach((m, j) => tube(w.pts.map((q) => [q[0], q[1] + (j - (ms.length - 1) / 2) * 0.0026]), m, y, w.kind === 'power' ? 0.0013 : w.kind === 'motor' ? 0.001 : 0.0006));
+    }
+  } else {
+    const bp = d.parts.battery;
+    const pack = box(0.032, 0.015, 0.046, bright(0xffc400, 0.45), bp[0], floorY + 0.0085, 0, 0.003); ins.add(pack);   // LiPo in yellow wrap
+    pack.add(box(0.033, 0.0155, 0.01, bright(0x111111), 0, 0, 0.012, 0.002));                         // label band
+    // two ESC boards and the receiver
+    for (const s of [-1, 1]) {
+      const b = box(0.026, 0.003, 0.02, bright(0x18a84a, 0.6), cx + 0.012, floorY + 0.004, s * 0.018, 0); ins.add(b);
+      for (let k = 0; k < 3; k++) b.add(box(0.004, 0.002, 0.004, M.black, -0.008 + k * 0.007, 0.002, 0, 0));
+    }
+    const rxp = d.parts.rx; ins.add(box(0.018, 0.008, 0.012, bright(0x222222), rxp[0], floorY + 0.005, rxp[2], 0.001));
+    const ant = cyl(0.0007, 0.05, bright(0xff7a00), 6); ant.rotation.z = Math.PI / 2; ant.position.set(rxp[0] - 0.02, floorY + 0.01, rxp[2]); ins.add(ant);
+    // wire runs from the pack to the boards
+    for (const [i, m] of [[0, red], [1, blk], [2, red], [3, blk]]) { const w = cyl(0.0014, hx * 1.3, m, 6); w.rotation.z = Math.PI / 2; w.position.set(cx, floorY + 0.016, -0.009 + i * 0.006); ins.add(w); }
+  }
   // top plate (painted, with the name), bottom plate, front/back plates
   const top = plate(hx * 2, t, hz * 2, M.paintPlain, cx, hy - t / 2, 0);
   // painted face: a decal, text along the robot (reads upright on the TV camera when the robot faces right)
