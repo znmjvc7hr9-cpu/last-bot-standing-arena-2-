@@ -18,6 +18,9 @@ await page.evaluate(() => { window.__step(16); window.__G.paused = false; });
 // the result comes after ~1.8 s; replay starts
 let rp = null; for (let i = 0; i < 40 && !rp; i++) { await page.waitForTimeout(300); rp = await page.evaluate(() => (window.__G.replay ? { shot: window.__G.replay.shot, title: window.__G.replay.clip.title, n: window.__G.replay.clip.frames.length } : null)); }
 console.log('replay started:', JSON.stringify(rp));
+// a knockout must replay the hit that broke the robot, not the quiet seconds of the count-out at the end
+const ko = await page.evaluate(() => { const G = window.__G, R = G.rec, m = G.match; return { how: m.result.how, text: m.result.text, end: m.t.toFixed(1), ko: R.ko ? { title: R.ko.title, hitT: R.ko.hitT.toFixed(1), E: Math.round(R.ko.E), why: R.ko.why } : null, playing: G.replay && G.replay.clip.title }; });
+console.log('knockout clip:', JSON.stringify(ko), ko.how === 'ko' ? (ko.ko && ko.playing === 'THE KNOCKOUT' ? 'ok' : 'MISSING') : '(no KO in this fight)');
 await page.evaluate(() => (window.__rpSpeed = 0.0001));
 const shots = [];
 for (const [shot, at] of [[0, -0.3], [0, 0.15], [1, 0.05], [2, 0.4]]) {

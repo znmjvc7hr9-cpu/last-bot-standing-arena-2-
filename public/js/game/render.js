@@ -337,6 +337,7 @@ export class View3D {
       R.g.position.set(s.p[0], s.p[1], s.p[2]); R.g.quaternion.set(s.q[0], s.q[1], s.q[2], s.q[3]);
       R.parts.wheels.forEach((w, k) => { w.rotation.z = -(s.wa[k] || 0); w.visible = !!s.won[k]; });
       for (const f in R.parts.armor) R.parts.armor[f].visible = s.ar[f] !== 0;
+      if (R.parts.inside) R.parts.inside.visible = s.ar.bottom !== 0;
       if (s.bits) R.parts.bitList.forEach((b, k) => (b.visible = s.bits[k] !== 0));
       const P = R.parts;
       if (P.weapon) {
@@ -364,6 +365,8 @@ export class View3D {
           // a copy of the exact plate that just vanished from the robot, centred on the debris body
           const src = R.parts.armor[d.f]; m = new THREE.Group();
           const c = src.clone(true); c.visible = true; c.position.set(0, 0, 0); m.add(c);
+          // the bottom plate takes the electronics bolted to it (battery, boards, receiver, wires)
+          if (d.f === 'bottom' && R.parts.inside) { const ic = R.parts.inside.clone(true); ic.visible = true; ic.position.sub(src.position); m.add(ic); }
         } else { m = box(0.1, 0.003, 0.07, M.ti, 0, 0, 0, 0.001); }
         m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
         this.scene.add(m); this.debris.set(d.id, m);

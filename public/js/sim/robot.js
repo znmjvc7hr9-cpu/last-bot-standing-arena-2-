@@ -356,6 +356,12 @@ export class Robot {
         for (let k = 0; k < n; k++) this.m.chip(this, face, p, 0.003 + this.m.rand() * 0.007);
         if (E > 18 && arm.J > 0 && this.m.rand() < 0.35 + (E - 18) * 0.02) { this.m.debris(this, 'chunk', face, p); arm.J -= arm.max * 0.15; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ': A CHUNK RIPPED OUT', 'warn'); }
       } else if (pm === 'tpu' && E > 14) this.m.chip(this, face, p, 0.004 + this.m.rand() * 0.005);
+      if (arm.J <= 0 && face === 'bottom') {
+        // the electronics are bolted to the bottom plate: tearing it off rips them out with it
+        for (const w of this.deform.wires) w.cut = true;
+        this.rx.dead = true; this.bat.state = 'dead';
+        this.m.log(this, 'ELECTRONICS RIPPED OUT WITH THE BOTTOM PLATE', 'bad');
+      }
       if (arm.J <= 0) { arm.on = false; arm.J = 0; this.m.log(this, { top: 'TOP PLATE', bottom: 'BOTTOM PLATE', front: 'FRONT PLATE', back: 'BACK PLATE', left: 'LEFT SIDE ARMOR', right: 'RIGHT SIDE ARMOR' }[face] + ' TORN OFF', 'bad'); if (pm === 'pla') { for (let k = 0; k < 3; k++) this.m.debris(this, 'chunk', face, p); for (let k = 0; k < 6; k++) this.m.chip(this, face, p, 0.004 + this.m.rand() * 0.008); } else this.m.debris(this, 'plate', face, p); }
     }
     this.deform.frameHit(face, lp, E);

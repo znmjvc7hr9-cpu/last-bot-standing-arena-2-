@@ -43,6 +43,7 @@ export function shortMsg(e) {
   if (/(BAR|DRUM) BENT/.test(t)) return { s: t.startsWith('BAR') ? 'BAR' : 'DRUM', c: 'warn' };
   if (/^COUNTED OUT/.test(t)) return { s: 'COUNTED OUT', c: 'bad' };
   if (/REFEREE/.test(t)) return { s: 'REFEREE: SEPARATED', c: 'info' };
+  if (/ELECTRONICS RIPPED OUT/.test(t)) return { s: 'ELECTRONICS RIPPED OUT', c: 'bad' };
   if (/HAMMER/.test(t)) return { s: 'HAMMER', c: 'warn' };
   if (/FLOOR SAW/.test(t)) return { s: 'SAW', c: 'warn' };
   if (/FELL INTO THE PIT/.test(t)) return { s: 'IN THE PIT', c: 'bad' };

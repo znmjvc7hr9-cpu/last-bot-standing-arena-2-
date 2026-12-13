@@ -661,15 +661,15 @@ function endOnline(text) {
 // ------------------------------------------------------------------ replays
 function afterFight(e) {
   if (G.overShown || G.mode === 'demo') return;
-  if (G.rec) G.rec.close();
-  const clip = G.rec && G.rec.bestClip;
+  if (G.rec) G.rec.close(G.view, e);
+  const clip = G.rec && G.rec.mainClip;
   if (clip && store.get('autoReplay', true)) playClip(clip, () => showResult(e)); else showResult(e);
 }
 function stopReplay() { if (G.replay) { G.replay.stop(); G.replay = null; } if (G.clipRec) { G.clipRec.cancel(); G.clipRec = null; } }
 function playClip(clip, cb, record) {
   stopReplay();
   hud.root.classList.add('hidden'); input.setEnabled(false);
-  const what = clip.E >= 1 ? `${clip.title} · ${Math.round(clip.E)} J` : clip.title;
+  const what = (clip.E >= 1 ? `${clip.title} · ${Math.round(clip.E)} J` : clip.title) + (clip.why ? ' · ' + shortMsg({ text: clip.why, level: 'bad' }).s : '');
   const el = screen(`<div class="rp"><i class="bar t"></i><i class="bar b"></i><div class="rpl"><b>REPLAY</b> ${what}</div><div class="slow">SLOW MOTION</div>
     <div class="rps">${record ? '<span class="rec">● REC</span> SAVING VIDEO…' : 'SPACE / CLICK TO SKIP'}</div></div>`, 'rpw');
   G.replay = new ReplayPlayer(clip, view3d, { onFx: (x) => { if (x.k === 'hit') sound.hit(x.E, x.kind); } });
@@ -722,14 +722,14 @@ function showResult(r) {
     <table class="tbl"><tr><th></th><th>WEAPON HITS</th><th>BIGGEST HIT</th><th>DAMAGE DEALT</th><th>AGGRESSION</th></tr>
     ${[0, 1].map((i) => `<tr><td style="color:${i ? 'var(--blue)' : 'var(--red)'};font-weight:700">${names[i]}</td><td>${s[i].hits}</td><td>${s[i].best} J</td><td>${s[i].dealt} J</td><td>${Math.round(s[i].aggr)} s</td></tr>`).join('')}</table>
     <h3>WHAT HAPPENED</h3><p>${(G.match ? G.match.logs : []).filter((l) => l.level === 'bad').slice(-5).map((l) => `<b style="color:${l.r ? 'var(--blue)' : 'var(--red)'}">${names[l.r] || ''}</b> ${l.text}`).join('<br>') || 'Clean fight.'}</p>
-    <div class="row" style="margin-top:14px;gap:8px">${G.rec && G.rec.bestClip ? `<button class="btn ghost sm" data-rp="best">▶ BIGGEST HIT (${Math.round(G.rec.bestClip.E)} J)</button>` : ''}${G.rec && G.rec.finish ? '<button class="btn ghost sm" data-rp="finish">▶ THE FINISH</button>' : ''}${G.rec && (G.rec.bestClip || G.rec.finish) ? '<button class="btn ghost sm" data-rp="save">⬇ SAVE CLIP AS VIDEO</button>' : ''}
+    <div class="row" style="margin-top:14px;gap:8px">${G.rec && G.rec.ko ? '<button class="btn ghost sm" data-rp="ko">▶ THE KNOCKOUT</button>' : ''}${G.rec && G.rec.bestClip ? `<button class="btn ghost sm" data-rp="best">▶ BIGGEST HIT (${Math.round(G.rec.bestClip.E)} J)</button>` : ''}${G.rec && G.rec.finish ? '<button class="btn ghost sm" data-rp="finish">▶ THE FINISH</button>' : ''}${G.rec && (G.rec.mainClip || G.rec.finish) ? '<button class="btn ghost sm" data-rp="save">⬇ SAVE CLIP AS VIDEO</button>' : ''}
       <label class="tag chk"><input type="checkbox" data-auto ${store.get('autoReplay', true) ? 'checked' : ''}> REPLAY THE BIGGEST HIT AFTER EVERY FIGHT</label></div>
     <div class="row end" style="margin-top:16px">${G.careerFight ? '<button class="btn y" data-career>CONTINUE TO THE PIT STOP</button>' : `<button class="btn ghost" data-menu>MENU</button>${G.mode === 'guest' ? '<button class="btn y" data-again>ASK FOR REMATCH</button>' : '<button class="btn y" data-again>REMATCH</button>'}`}</div></div>`);
   if (G.careerFight) { el.querySelector('[data-career]').onclick = () => { G.careerFight = false; careerAfter(r); }; }
   const mb = el.querySelector('[data-menu]'); if (mb) mb.onclick = () => { if (G.net) { G.net.close(); G.net = null; } home(); };
   el.querySelector('[data-auto]').onchange = (ev) => store.set('autoReplay', ev.target.checked);
   el.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => {
-    const c = b.dataset.rp === 'finish' ? G.rec.finish : b.dataset.rp === 'best' ? G.rec.bestClip : G.rec.bestClip || G.rec.finish;
+    const c = b.dataset.rp === 'finish' ? G.rec.finish : b.dataset.rp === 'best' ? G.rec.bestClip : b.dataset.rp === 'ko' ? G.rec.ko : G.rec.mainClip || G.rec.finish;
     playClip(c, () => showResult(r), b.dataset.rp === 'save');
   }));
   const ag = el.querySelector('[data-again]'); if (ag) ag.onclick = () => {

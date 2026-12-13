@@ -3,23 +3,25 @@
 // (orbit around the hit, low at floor level, high above), and can record it to a video file.
 import { lerpView } from './net.js';
 
-const KEEP = 14;           // seconds of fight kept in the rolling buffer
+const KEEP = 24;           // seconds of fight kept in the rolling buffer (the 10 s count-out + the hit before it)
 const PRE = 3.2, POST = 2.6;
 
 function slim(v) {
   return {
     t: v.t, st: v.st, ft: v.ft, tl: v.tl, intro: v.intro, ar: v.ar, hz: v.hz,
-    r: v.r.map((s) => ({ ...s, tm: s.tm ? { m: s.tm.m, wr: s.tm.wr, wb: s.tm.wb } : null })),
+    r: v.r.map((s) => ({ ...s, tm: s.tm ? { m: s.tm.m, wr: s.tm.wr, wb: s.tm.wb, c: s.tm.c, out: s.tm.out } : null })),
     d: v.d,
   };
 }
 
 export class Recorder {
-  constructor() { this.buf = []; this.lastT = -1; this.pend = []; this.deform = []; this.best = null; this.finish = null; this.keys = null; this.wait = []; }
+  constructor() { this.buf = []; this.lastT = -1; this.pend = []; this.deform = []; this.best = null; this.finish = null; this.ko = null; this.keys = null; this.wait = []; this.logs = []; this.hits = []; }
   // effects that happened this frame (local match or from the network)
   addFx(list, t) {
     for (const e of list) {
       if (e.k === 'dent' || e.k === 'crack') this.deform.push({ ...e, at: t });
+      if (e.k === 'log' && e.level === 'bad') this.logs.push({ t, r: e.r, text: e.text });
+      if (e.k === 'hit' && e.p && e.E >= 2) this.hits.push({ t, E: e.E, kind: e.kind, p: e.p, by: e.by, tgt: e.t });
       if (e.k === 'hit' || e.k === 'dent' || e.k === 'crack' || e.k === 'zap') this.pend.push(e);
       const sc = e.k === 'hit' && e.p ? e.E * (e.kind === 'wall' ? 0.4 : 1) : 0;   // robot-on-robot hits make better replays than wall bumps
       if (sc >= 8 && (!this.best || sc > this.best.sc)) {
@@ -43,18 +45,42 @@ export class Recorder {
     return { title, E: h.E, kind: h.kind, p: h.p, tgt: h.tgt, hitT: h.t, t0: frames[0].t, t1: frames[frames.length - 1].t, frames, keys: this.keys,
       before: this.deform.filter((d) => d.at < frames[0].t) };
   }
-  // the match is over: cut whatever is still pending, plus the last seconds as "the finish"
-  close(view) {
+  // the match is over: find the moment that decided it. For a knockout that is the hit that broke the robot:
+  // the last hit on the loser before (or just as) the thing that finished it broke, or before its final 10 s count began.
+  close(view, res) {
     if (this.best && !this.best.clip) this.best.clip = this.cut(this.best, 'BIGGEST HIT');
-    const t = this.buf.length ? this.buf[this.buf.length - 1].t : 0;
-    const last = this.buf.filter((f) => f.t >= t - 7);
+    const B = this.buf; if (B.length < 10) return;
+    const tEnd = B[B.length - 1].t;
+    const loser = res && res.winner >= 0 && B[0].r.length === 2 ? 1 - res.winner : -1;
+    if (loser >= 0 && res.how === 'ko') {
+      // when did its last count-out start? (no count at all: it ended at once, e.g. in the pit)
+      let tc = tEnd;
+      for (let i = B.length - 1; i >= 0; i--) { const tm = B[i].r[loser].tm; if (!tm || !(tm.c > 0)) break; tc = B[i].t; }
+      // what broke: the last serious damage to the loser before the count began
+      // prefer the damage that matches why it lost (a battery fire starts with a punctured battery, and so on)
+      const why = res.text || '', mine = this.logs.filter((l) => l.r === loser && l.t <= tc + 4 && l.t >= tc - 18);
+      const re = /LIPO|FIRE|BATTERY|POWER/.test(why) ? /BATTER|LIPO|PUNCTUR|POWER|LEAD/ : /RECEIVER|RADIO/.test(why) ? /RECEIVER|ANTENNA|RADIO/ : /DRIVE|WHEEL|MOTOR/.test(why) ? /MOTOR|WHEEL|SIGNAL|DRIVE|FRAME/ : null;
+      const brk = (re && mine.filter((l) => re.test(l.text)).pop()) || mine.filter((l) => l.t >= tc - 12 && l.t <= tc + 0.5).pop();
+      const tKill = brk ? brk.t : tc;
+      const onLoser = this.hits.filter((h) => h.tgt === loser && h.t <= tKill + 0.25 && h.t >= tKill - 6 && h.t >= B[0].t + 0.5);
+      // the biggest of the hits right before it (within 1.5 s), so a tap after the big one doesn't steal the replay
+      const near = onLoser.filter((h) => h.t >= (onLoser.length ? onLoser[onLoser.length - 1].t : 0) - 1.5);
+      const h = near.sort((a, b) => b.E - a.E)[0];
+      const at = h ? h : { t: tKill, E: 0, kind: 'none', p: this.posOf(loser, tKill), tgt: loser };
+      this.ko = this.cut(at, 'THE KNOCKOUT');
+      if (this.ko) this.ko.why = brk ? brk.text : res.text;
+    }
+    // the finish: the last 7 s, centred on the last real hit if there was one
+    const last = B.filter((f) => f.t >= tEnd - 7);
     if (last.length > 10) {
-      // centre the finish on the last real hit if there was one
       let hit = null; for (const f of last) for (const e of f.fx) if (e.k === 'hit' && e.E > 3 && e.p) hit = { t: f.t, E: e.E, p: e.p, kind: e.kind };
-      const c = hit || { t: t - 2, E: 0, p: { x: (last[0].r[0].p[0] + last[0].r[1].p[0]) / 2, y: 0.03, z: (last[0].r[0].p[2] + last[0].r[1].p[2]) / 2 }, kind: 'none' };
-      this.finish = { title: 'THE FINISH', E: c.E, kind: c.kind, p: c.p, hitT: c.t, t0: last[0].t, t1: t, frames: last, keys: this.keys, before: this.deform.filter((d) => d.at < last[0].t) };
+      const c = hit || { t: tEnd - 2, E: 0, p: { x: (last[0].r[0].p[0] + last[0].r[1].p[0]) / 2, y: 0.03, z: (last[0].r[0].p[2] + last[0].r[1].p[2]) / 2 }, kind: 'none' };
+      this.finish = { title: 'THE FINISH', E: c.E, kind: c.kind, p: c.p, hitT: c.t, t0: last[0].t, t1: tEnd, frames: last, keys: this.keys, before: this.deform.filter((d) => d.at < last[0].t) };
     }
   }
+  posOf(i, t) { const f = this.buf.find((x) => x.t >= t) || this.buf[this.buf.length - 1]; return { x: f.r[i].p[0], y: 0.03, z: f.r[i].p[2] }; }
+  // the clip to show after the fight: the knockout if there was one, else the biggest hit
+  get mainClip() { return this.ko || this.bestClip; }
   get bestClip() { return this.best && this.best.clip; }
 }
 

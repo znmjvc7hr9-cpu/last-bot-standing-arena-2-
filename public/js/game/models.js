@@ -118,7 +118,7 @@ export function buildRobot(key, team) {
   const core = d.shapes.find((s) => s.tag === 'chassis');
   const [cx] = core.c, [hx, hy, hz] = core.h, t = 0.003;
   // insides, seen when armor comes off. Bright, clearly "not a lid": yellow LiPo, green boards, red/black wires
-  const ins = new THREE.Group(); g.add(ins);
+  const ins = new THREE.Group(); g.add(ins); parts.inside = ins;   // everything inside sits on the bottom plate and leaves with it
   const bright = (c, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0.1 });
   const floorY = -hy + 0.004;
   ins.add(box(hx * 2 - 0.01, 0.0015, hz * 2 - 0.01, M.black, cx, floorY, 0, 0));                  // dark frame floor
