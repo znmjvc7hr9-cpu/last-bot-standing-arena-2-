@@ -143,7 +143,11 @@ export class Hud {
     // counts
     this.counts.innerHTML = view.r.map((s, i) => (s.tm.c >= 2.5 && !s.tm.out && view.st === 'fight' ? `<div class="cnt c${i}"><small>${s.n} NOT MOVING</small>${Math.max(1, 10 - Math.floor(s.tm.c))}</div>` : '')).join('');
     // intro countdown
+    // (online the guest's picture runs a little behind the 'go' message, so the countdown is cleared here
+    // when the picture itself leaves the intro; otherwise the last digit stayed on screen)
     if (view.st === 'intro') { const n = Math.ceil(view.intro - view.t); this.big(n > 0 ? String(n) : 'FIGHT!'); }
+    else if (this.lastSt === 'intro') this.big('FIGHT!', '', 900);
+    this.lastSt = view.st;
   }
   big(text, sub = '', ms = 0) {
     this.center.innerHTML = text ? `<div class="b">${text}</div>${sub ? `<div class="s">${sub}</div>` : ''}` : '';
@@ -172,5 +176,6 @@ export class Hud {
     let t = this.root.querySelector('.toast'); if (!t) { t = el('<div class="toast"></div>'); this.root.append(t); }
     t.textContent = text; t.classList.add('on'); clearTimeout(this.tt); this.tt = setTimeout(() => t.classList.remove('on'), 1100);
   }
-  clear() { this.xr.forEach((x) => (x.querySelector('.xi').textContent = '')); this.feed.innerHTML = ''; this.center.innerHTML = ''; this.counts.innerHTML = ''; }
+  net(t) { if (!this.netEl) { this.netEl = document.createElement('div'); this.netEl.className = 'netinfo'; this.top.querySelector('.clock').appendChild(this.netEl); } this.netEl.textContent = t; }
+  clear() { if (this.netEl) this.netEl.textContent = ''; this.xr.forEach((x) => (x.querySelector('.xi').textContent = '')); this.feed.innerHTML = ''; this.center.innerHTML = ''; this.counts.innerHTML = ''; }
 }

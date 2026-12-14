@@ -214,6 +214,10 @@ export class Match {
       if (!c.anchor) { c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }
       const moved = len(sub(B.pos, c.anchor)) > 0.05 || Math.abs(angWrap(yawOf(B.q) - c.yaw)) > 0.5;
       const driving = r.controllable && r.grounded && this.t - r.lastInputT < 0.6 && r.wheels.some((w) => w.on && !w.motor.dead && w.contact);
+      // when did it lose the ability to drive for good? (the knockout replay starts from this, not from the count:
+      // the count can pause while the wreck is pushed around)
+      const canDrive = r.controllable && r.wheels.some((w) => w.on && !w.motor.dead);
+      if (!canDrive) { if (r.lostAt == null) r.lostAt = this.t; } else r.lostAt = null;
       const o0 = this.robots[1 - r.idx], close = len(sub(o0.body.pos, B.pos)) < 0.24;
       if (close && r.controllable && this.t - r.lastInputT < 0.6) { c.t = Math.max(0, c.t - dt); c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }   // tangled up with the other robot (shoving, or beached on it): no count, the referee separates them
       else if (moved && driving) { c.t = 0; c.anchor = { ...B.pos }; c.yaw = yawOf(B.q); }
@@ -260,7 +264,9 @@ export class Match {
   finish(winner, how, text) {
     if (this.state === 'over') return;
     this.state = 'over';
-    this.result = { winner, how, text, t: +this.fightT.toFixed(1), stats: this.robots.map((r) => ({ ...r.stats, dealt: Math.round(r.stats.dealt), best: Math.round(r.stats.best) })) };
+    const L = how === 'ko' && winner >= 0 ? this.robots[1 - winner] : null;
+    const since = L ? (L.lostAt != null ? L.lostAt : this.t - L.count.t) : null;
+    this.result = { winner, how, text, since: since != null ? +since.toFixed(2) : null, t: +this.fightT.toFixed(1), stats: this.robots.map((r) => ({ ...r.stats, dealt: Math.round(r.stats.dealt), best: Math.round(r.stats.best) })) };
     this.fx.push({ k: 'over', ...this.result });
   }
 

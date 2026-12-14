@@ -84,9 +84,10 @@ export class Net {
     if (!this.peer) return;
     if (this.mode === 'rtc') {
       const dc = reliable ? this.dcR : this.dcU;
-      if (dc && dc.readyState === 'open') { if (!reliable && dc.bufferedAmount > 64000) return; dc.send(JSON.stringify(obj)); return; }
+      // a snapshot that can't go out at once is dropped (a newer one follows); queueing them is what makes lag grow
+      if (dc && dc.readyState === 'open') { if (dc.bufferedAmount > (reliable ? 200000 : 12000)) { if (!reliable) return; if (obj.k === 'snap') return; } dc.send(JSON.stringify(obj)); return; }
     }
-    if (this.mode === 'relay') this.wsSend(this.peer, { app: obj });
+    if (this.mode === 'relay') { if (!reliable && this.ws.bufferedAmount > 12000) return; this.wsSend(this.peer, { app: obj }); }
   }
   close() { clearInterval(this.ping); clearTimeout(this.fb); this.dropRtc(); try { this.ws.close(); } catch (e) { /* */ } }
 }
@@ -95,15 +96,28 @@ export const newCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let
 
 // guest side: keeps the last snapshots and gives back a smoothly interpolated view ~100 ms behind
 export class SnapBuffer {
-  constructor() { this.b = []; this.offset = null; }
+  constructor() { this.b = []; this.offset = null; this.dm = new Map(); this.jit = 0.01; this.lastRx = 0; }
   push(v) {
     const now = performance.now() / 1000;
+    const prev = this.b[this.b.length - 1];
+    if (prev && v.t <= prev.t) return;                 // arrived late, out of order: a newer one is already here
+    // debris comes as changes only (see slimView): rebuild the full list
+    if (v.di) {
+      if (v.dk) this.dm = new Map();
+      for (const d of v.d) this.dm.set(d.id, d);
+      const keep = new Set(v.di); for (const id of this.dm.keys()) if (!keep.has(id)) this.dm.delete(id);
+      v.d = v.di.map((id) => this.dm.get(id)).filter(Boolean);
+    }
+    // how uneven the arrivals are: the picture waits only as long as needed to smooth that out
+    if (this.lastRx) { const gap = now - this.lastRx, dv = prev ? v.t - prev.t : gap; this.jit = this.jit * 0.95 + Math.abs(gap - dv) * 0.05; }
+    this.lastRx = now;
     const off = now - v.t;
     this.offset = this.offset === null ? off : Math.min(off, this.offset * 0.98 + off * 0.02 + 0.0005);
     this.b.push(v); if (this.b.length > 30) this.b.shift();
   }
-  get(delay = 0.1) {
+  get(delay) {
     if (!this.b.length) return null;
+    if (delay === undefined) delay = Math.min(0.12, Math.max(0.045, this.jit * 2.5 + 0.035));
     const t = performance.now() / 1000 - this.offset - delay;
     let a = this.b[0], c = this.b[this.b.length - 1];
     if (t <= a.t) return a;

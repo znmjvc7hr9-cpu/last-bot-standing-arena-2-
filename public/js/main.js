@@ -55,6 +55,7 @@ window.__Bot = Bot; window.__V = () => view3d; window.__inpRead = () => input.re
 window.__step = (n) => { const m = G.match; if (!m) return; for (let i = 0; i < n; i++) { if (i % 8 === 7) { handleFx(m.takeFx()); const v = m.view(); G.view = v; if (G.rec) G.rec.frame(v); } G.ctrl.forEach((c, k) => { if (c === 'net') Object.assign(m.robots[k].input, G.guestIn); else if (c !== 'bot' && window.__in) Object.assign(m.robots[k].input, window.__in[k] || {}); }); G.bots.forEach((b) => b && b.update(DT)); m.step(); } };
 
 function startMatch(setup) {
+  dFullT = 0;
   // setup: { robots:[k,k], names:[a,b], ctrl:['p1'|'solo'|'p2'|'bot'|'net'], level, seed, you:[idx] }
   G.setup = setup;
   G.match = new Match({ robots: setup.robots, names: setup.names, seed: setup.seed || (Math.random() * 1e9) | 0, intro: setup.intro ?? 3, arena: setup.arena || 'box' });
@@ -117,16 +118,18 @@ function loop(now) {
   }
   if (G.mode !== 'guest' && G.diagWait) { G.diagWait = 0; diag(''); }
   if (G.mode === 'guest') {
-    view = G.buf && G.buf.get(0.1);
+    view = G.buf && G.buf.get();
     // no picture from the host yet: ask it to send the snapshots the safe (reliable) way, and say so on screen
     const wait = (now - G.guestT0) / 1000;
-    if (!view && wait > 2 && !G.guestAsk) { G.guestAsk = 1; G.net && G.net.send({ k: 'snapr' }, true); }
+    if (!view && wait > 4 && !G.guestAsk) { G.guestAsk = 1; G.net && G.net.send({ k: 'snapr' }, true); }
     if (!view && wait > 3) diag('WAITING FOR THE PICTURE FROM THE HOST… (' + Math.round(wait) + ' s, link: ' + (G.net ? G.net.mode : '-') + ')');
     else if (view && G.diagWait) { G.diagWait = 0; diag(''); }
     if (!view && wait > 3) G.diagWait = 1;
     if (view) {
       // send my stick 30 times a second
       if (now - G.lastSnap > 33) { G.lastSnap = now; const i = input.read('solo'); G.net && G.net.send({ k: 'in', ...i }, false); }
+      // ping to the host once a second, shown under the clock
+      if (now - (G.pingT || 0) > 1000) { G.pingT = now; G.net && G.net.send({ k: 'pi', t: now }, false); }
     }
   } else if (m) {
     if (!G.paused) {
@@ -146,7 +149,7 @@ function loop(now) {
     handleFx(fx);
     if (G.mode === 'host' && G.net) {
       if (fx.length) G.net.send({ k: 'fx', l: fx.map(slimFx) }, true);
-      if (now - G.lastSnap > 33) { G.lastSnap = now; G.net.send({ k: 'snap', v: slimView(view) }, !!G.snapReliable); }
+      if (now - G.lastSnap > 33) { G.lastSnap = now; G.net.send({ k: 'snap', v: slimView(view, now) }, !!G.snapReliable); }
     }
   }
   if (TOUCH && now - (G.lastTouchUi || 0) > 150) { G.lastTouchUi = now; touch.setWeaponOn(input.weaponOn()); }
@@ -175,7 +178,21 @@ window.addEventListener('error', (e) => diagErr(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => diagErr(e.reason));
 $('#cv').addEventListener('webglcontextlost', (e) => { e.preventDefault(); diag('THE GRAPHICS CARD DROPPED THE 3D PICTURE (WEBGL CONTEXT LOST). RELOAD THE PAGE; IF IT KEEPS HAPPENING, SET GRAPHICS TO LOW.'); });
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
-function slimView(v) { return { ...v, r: v.r.map((s) => ({ ...s, p: s.p.map(r4), q: s.q.map(r4) })), d: v.d.map((d) => ({ ...d, p: d.p.map(r4), q: d.q.map(r4) })) }; }
+// Snapshots for the guest. Debris is most of the bytes (PLA chips!), and most of it lies still: send only the
+// pieces that moved, plus the list of ids that exist; a full set once a second in case a packet was lost.
+const r3 = (x) => Math.round(x * 1e3) / 1e3;
+let dSent = new Map(), dFullT = 0;
+function slimView(v, now) {
+  const full = now - dFullT > 1000; if (full) { dFullT = now; dSent = new Map(); }
+  const d = [];
+  for (const x of v.d) {
+    const o = dSent.get(x.id), p = x.p.map(r3), q = x.q.map(r3);
+    if (!full && o && Math.abs(o.p[0] - p[0]) + Math.abs(o.p[1] - p[1]) + Math.abs(o.p[2] - p[2]) < 0.002 && Math.abs(o.q[0] - q[0]) + Math.abs(o.q[1] - q[1]) + Math.abs(o.q[2] - q[2]) + Math.abs(o.q[3] - q[3]) < 0.01) continue;
+    dSent.set(x.id, { p, q });
+    d.push({ ...x, p, q, s: x.s && x.s.map(r3) });
+  }
+  return { ...v, r: v.r.map((s) => ({ ...s, p: s.p.map(r4), q: s.q.map(r4), wa: s.wa.map((a) => Math.round(a * 100) / 100), wpa: Math.round(s.wpa * 100) / 100 })), d, di: v.d.map((x) => x.id), dk: full ? 1 : 0 };
+}
 function slimFx(e) { const o = { ...e }; if (o.p) o.p = { x: r4(o.p.x), y: r4(o.p.y), z: r4(o.p.z) }; if (o.n) o.n = { x: r4(o.n.x), y: r4(o.n.y), z: r4(o.n.z) }; return o; }
 
 // ------------------------------------------------------------------ menus
@@ -649,6 +666,7 @@ function lobby(o) {
           if (m.build) { if (!GR.validBuild(m.build)) return; GR.register('net1', { ...m.build, name: m.build.name }); m.robot = 'net1'; } else if (!DESIGN_KEYS.includes(m.robot)) return;
           L.friend = m; $('[data-p1]').textContent = m.name; $('[data-r1]').textContent = DESIGNS[m.robot] ? DESIGNS[m.robot].name : '?'; const b = $('[data-go]'); if (b) b.disabled = false; G.net.send({ k: 'lobby', host: o.name, robot: o.robot, rname: DESIGNS[o.robot].name }); }
         else if (m.k === 'snapr') G.snapReliable = true;   // the guest gets no snapshots over the fast channel
+        else if (m.k === 'pi') G.net.send({ k: 'po', t: m.t }, false);
         else if (m.k === 'in') G.guestIn = { thr: +m.thr || 0, turn: +m.turn || 0, weapon: !!m.weapon };
         else if (m.k === 'rematch' && G.mode === 'host' && G.match && G.match.state === 'over') hostStart();
       } else {
@@ -658,6 +676,7 @@ function lobby(o) {
           if (!m.robots.every((k) => DESIGNS[k])) return;
           G.mode = 'guest'; closeUi(); guestStart(m);
         }
+        else if (m.k === 'po' && G.mode === 'guest') { const rtt = performance.now() - m.t; G.rtt = G.rtt ? G.rtt * 0.7 + rtt * 0.3 : rtt; hud.net((G.net.mode === 'rtc' ? 'DIRECT' : 'VIA SERVER') + ' · PING ' + Math.round(G.rtt) + ' MS'); }
         else if (m.k === 'snap' && G.mode === 'guest' && G.buf) G.buf.push(m.v);
         else if (m.k === 'fx' && G.mode === 'guest') handleFx(m.l);
       }

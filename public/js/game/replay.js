@@ -53,19 +53,21 @@ export class Recorder {
     const tEnd = B[B.length - 1].t;
     const loser = res && res.winner >= 0 && B[0].r.length === 2 ? 1 - res.winner : -1;
     if (loser >= 0 && res.how === 'ko') {
-      // when did its last count-out start? (no count at all: it ended at once, e.g. in the pit)
+      // when did it stop being able to drive? (the match records it; otherwise: when its last count-out started)
       let tc = tEnd;
-      for (let i = B.length - 1; i >= 0; i--) { const tm = B[i].r[loser].tm; if (!tm || !(tm.c > 0)) break; tc = B[i].t; }
-      // what broke: the last serious damage to the loser before the count began
+      if (Number.isFinite(res.since)) tc = res.since;
+      else for (let i = B.length - 1; i >= 0; i--) { const tm = B[i].r[loser].tm; if (!tm || !(tm.c > 0)) break; tc = B[i].t; }
+      // what broke: the last serious damage to the loser up to that moment (never what happened to the wreck afterwards);
       // prefer the damage that matches why it lost (a battery fire starts with a punctured battery, and so on)
-      const why = res.text || '', mine = this.logs.filter((l) => l.r === loser && l.t <= tc + 4 && l.t >= tc - 18);
+      const why = res.text || '', mine = this.logs.filter((l) => l.r === loser && l.t <= tc + 0.3 && l.t >= tc - 18);
       const re = /LIPO|FIRE|BATTERY|POWER/.test(why) ? /BATTER|LIPO|PUNCTUR|POWER|LEAD/ : /RECEIVER|RADIO/.test(why) ? /RECEIVER|ANTENNA|RADIO/ : /DRIVE|WHEEL|MOTOR/.test(why) ? /MOTOR|WHEEL|SIGNAL|DRIVE|FRAME/ : null;
-      const brk = (re && mine.filter((l) => re.test(l.text)).pop()) || mine.filter((l) => l.t >= tc - 12 && l.t <= tc + 0.5).pop();
+      const brk = (re && mine.filter((l) => re.test(l.text)).pop()) || mine.filter((l) => l.t >= tc - 12).pop();
       const tKill = brk ? brk.t : tc;
-      const onLoser = this.hits.filter((h) => h.tgt === loser && h.t <= tKill + 0.25 && h.t >= tKill - 6 && h.t >= B[0].t + 0.5);
-      // the biggest of the hits right before it (within 1.5 s), so a tap after the big one doesn't steal the replay
-      const near = onLoser.filter((h) => h.t >= (onLoser.length ? onLoser[onLoser.length - 1].t : 0) - 1.5);
-      const h = near.sort((a, b) => b.E - a.E)[0];
+      // the hit that did it: the hit at that very moment (the damage is logged in the same step as the hit),
+      // else the last real hit on it just before
+      const onLoser = this.hits.filter((h) => h.tgt === loser && h.t <= tKill + 0.3 && h.t >= tKill - 6 && h.t >= B[0].t + 0.5);
+      const now = onLoser.filter((h) => Math.abs(h.t - tKill) <= 0.3).sort((a, b) => b.E - a.E)[0];
+      const h = now || onLoser.filter((x) => x.E > 2).pop() || onLoser.pop();
       const at = h ? h : { t: tKill, E: 0, kind: 'none', p: this.posOf(loser, tKill), tgt: loser };
       this.ko = this.cut(at, 'THE KNOCKOUT');
       if (this.ko) this.ko.why = brk ? brk.text : res.text;
