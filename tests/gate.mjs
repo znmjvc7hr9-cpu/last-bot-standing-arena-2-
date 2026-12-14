@@ -14,7 +14,7 @@ await p.screenshot({ path: out + '/gate.jpg', quality: 75 });
 console.log('gate shown:', await p.isVisible('input[name=pw]'));
 await p.fill('input[name=pw]', 'nope'); await p.click('button'); await p.waitForTimeout(900);
 console.log('wrong password:', (await p.textContent('.err')).trim(), '| still at gate:', await p.isVisible('input[name=pw]'));
-await p.fill('input[name=pw]', 'b3ua-fmm6-4kdv'); await p.click('button'); await p.waitForTimeout(3000);
+await p.fill('input[name=pw]', 'notadminimtester'); await p.click('button'); await p.waitForTimeout(3000);
 console.log('after tester password, url:', p.url().replace(URL0, ''), '| game menu:', await p.isVisible('[data-go="online"]'));
 await p.click('[data-go="online"]'); await p.fill('[data-name]', 'T'); await p.click('[data-create]'); await p.waitForTimeout(1500);
 console.log('online room:', (await p.textContent('[data-st]')).trim());

@@ -4,8 +4,8 @@
 // checked again on every request, so a copied hash is not enough to get in.
 // New password: node -e "console.log(require('crypto').createHash('sha256').update('lbs-arena2:' + 'NEW-PASSWORD').digest('hex'))"
 export const PASSWORDS = {
-  a987abe89b0f46682f026bf04f342be6302fcafa8345bbf01b1ef91407c595df: 'admin',
-  '20fcce4f0f7c127b4e0951c972f1dc9d4a8135d21c15229a63523c727cce2ceb': 'tester',
+  '615b4235ab910e627484e2c4090dbb9e727f0d963426f668bc121af44ea40f16': 'admin',
+  'dc2da4772aa0fd68066c42d0f70f7e35d5096148ad413e9e3eace2e15f70e085': 'tester',
 };
 export const COOKIE = 'lbs2_pass';
 export const LOGIN_PATH = '/__login';
