@@ -3,7 +3,8 @@
 // Pointer events, so it also works with a mouse (handy for testing: ?touch=1).
 export const state = { thr: 0, turn: 0, active: false };
 let onFire = null, onCam = null, onPause = null, root = null;
-export const isTouch = () => new URLSearchParams(location.search).has('touch') || matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+// only phones and tablets: a laptop with a touch screen still has a mouse / touchpad (hover + fine pointer)
+export const isTouch = () => { const q = new URLSearchParams(location.search); if (q.has('touch')) return q.get('touch') !== '0'; return matchMedia('(hover: none) and (pointer: coarse)').matches; };
 export function mount(cb) {
   onFire = cb.fire; onCam = cb.cam; onPause = cb.pause;
   if (root) return root;

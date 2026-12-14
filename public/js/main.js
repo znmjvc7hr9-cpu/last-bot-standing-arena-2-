@@ -72,7 +72,7 @@ function startMatch(setup) {
   helpText();
 }
 function guestStart(setup) {
-  G.setup = setup; G.match = null; G.buf = new SnapBuffer(); G.you = [1]; G.names = setup.names; G.overShown = false; G.lastIntro = -1;
+  G.guestT0 = performance.now(); G.guestAsk = 0; G.guestSnaps = 0; G.setup = setup; G.match = null; G.buf = new SnapBuffer(); G.you = [1]; G.names = setup.names; G.overShown = false; G.lastIntro = -1;
   G.rec = new Recorder(); stopReplay();
   view3d.setRobots(setup.robots.map((k, i) => ({ k, team: i })));
   hud.clear(); hud.root.classList.remove('hidden');
@@ -81,7 +81,7 @@ function guestStart(setup) {
 function helpText() {
   const c = G.mode;
   const k1 = '<b>W A S D</b> DRIVE · <b>SPACE</b> WEAPON ON/OFF', k2 = '<b>ARROWS</b> DRIVE · <b>ENTER</b> WEAPON';
-  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>M</b> SLOW-MO · <b>F</b> FULL SCREEN · <b>ESC</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · <b>M</b> SLOW-MO · <b>F</b> FULL SCREEN · ${c === 'bot' ? '<b>ESC</b> PAUSE' : '<b>ESC</b> LEAVE'}`);
+  hud.setHelp(c === 'duo' ? `RED: ${k1}<br>BLUE: ${k2}<br><b>C</b> CAMERA · <b>M</b> SLOW-MO · <b>F</b> FULL SCREEN · <b>P</b> PAUSE` : c === 'demo' ? '' : `${k1} (OR ARROWS + ENTER)<br><b>C</b> CAMERA · <b>M</b> SLOW-MO · <b>F</b> FULL SCREEN · ${c === 'bot' ? '<b>P</b> PAUSE' : '<b>P</b> LEAVE'}`);
 }
 
 function handleFx(list) {
@@ -115,8 +115,15 @@ function loop(now) {
     if (G.replay.done) endReplay();
     return;
   }
+  if (G.mode !== 'guest' && G.diagWait) { G.diagWait = 0; diag(''); }
   if (G.mode === 'guest') {
     view = G.buf && G.buf.get(0.1);
+    // no picture from the host yet: ask it to send the snapshots the safe (reliable) way, and say so on screen
+    const wait = (now - G.guestT0) / 1000;
+    if (!view && wait > 2 && !G.guestAsk) { G.guestAsk = 1; G.net && G.net.send({ k: 'snapr' }, true); }
+    if (!view && wait > 3) diag('WAITING FOR THE PICTURE FROM THE HOST… (' + Math.round(wait) + ' s, link: ' + (G.net ? G.net.mode : '-') + ')');
+    else if (view && G.diagWait) { G.diagWait = 0; diag(''); }
+    if (!view && wait > 3) G.diagWait = 1;
     if (view) {
       // send my stick 30 times a second
       if (now - G.lastSnap > 33) { G.lastSnap = now; const i = input.read('solo'); G.net && G.net.send({ k: 'in', ...i }, false); }
@@ -139,19 +146,34 @@ function loop(now) {
     handleFx(fx);
     if (G.mode === 'host' && G.net) {
       if (fx.length) G.net.send({ k: 'fx', l: fx.map(slimFx) }, true);
-      if (now - G.lastSnap > 33) { G.lastSnap = now; G.net.send({ k: 'snap', v: slimView(view) }, false); }
+      if (now - G.lastSnap > 33) { G.lastSnap = now; G.net.send({ k: 'snap', v: slimView(view) }, !!G.snapReliable); }
     }
   }
   if (TOUCH && now - (G.lastTouchUi || 0) > 150) { G.lastTouchUi = now; touch.setWeaponOn(input.weaponOn()); }
-  if (view) {
+  if (view) try {
     G.view = view; perfTick(dt);
     if (G.rec) G.rec.frame(view);
     if (view.st === 'intro') { const n = Math.ceil(view.intro - view.t); if (n !== G.lastIntro && n > 0) { G.lastIntro = n; if (G.mode !== 'demo') sound.beep(660, 0.12, 0.15); } }
     view3d.apply(view);
     view3d.frame(view, dt, G.you[0] ?? 0);
     if (G.mode !== 'demo') { hud.update(view, G.you); sound.update(view); }
-  } else view3d.frame({ r: [] }, dt, 0);
+  } catch (e) { diagErr(e); }
+  else view3d.frame({ r: [] }, dt, 0);
 }
+// problems shown on screen (a short line at the bottom), so a screenshot tells what went wrong
+let diagEl = null, lastErr = '';
+function diag(t) {
+  if (!diagEl) { diagEl = document.createElement('div'); diagEl.id = 'diag'; document.body.appendChild(diagEl); }
+  diagEl.textContent = t; diagEl.style.display = t ? 'block' : 'none';
+}
+function diagErr(e) {
+  const t = 'ERROR: ' + ((e && (e.message || e.reason && e.reason.message || e.reason)) || e) + (e && e.stack ? ' @ ' + String(e.stack).split('\n').slice(1, 2).join('').trim().replace(/^at /, '').replace(location.origin, '') : '');
+  clearTimeout(diagErr.tm); diagErr.tm = setTimeout(() => { lastErr = ''; diag(''); }, 15000);
+  if (t === lastErr) return; lastErr = t; console.error(e); diag(t.slice(0, 220));
+}
+window.addEventListener('error', (e) => diagErr(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => diagErr(e.reason));
+$('#cv').addEventListener('webglcontextlost', (e) => { e.preventDefault(); diag('THE GRAPHICS CARD DROPPED THE 3D PICTURE (WEBGL CONTEXT LOST). RELOAD THE PAGE; IF IT KEEPS HAPPENING, SET GRAPHICS TO LOW.'); });
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
 function slimView(v) { return { ...v, r: v.r.map((s) => ({ ...s, p: s.p.map(r4), q: s.q.map(r4) })), d: v.d.map((d) => ({ ...d, p: d.p.map(r4), q: d.q.map(r4) })) }; }
 function slimFx(e) { const o = { ...e }; if (o.p) o.p = { x: r4(o.p.x), y: r4(o.p.y), z: r4(o.p.z) }; if (o.n) o.n = { x: r4(o.n.x), y: r4(o.n.y), z: r4(o.n.z) }; return o; }
@@ -583,7 +605,7 @@ function how() {
       <li><b>DOORSTOP’s flipper.</b> Each press of the weapon button fires the wedge up once. Get under the other robot first, then fire.</li>
       <li><b>Time.</b> 3 minutes. If both still move, the judges decide on damage and aggression.</li>
     </ul>
-    <h3>CONTROLS</h3><p><b>W A S D</b> or <b>ARROWS</b> drive · <b>SPACE</b> / <b>ENTER</b> weapon on/off · <b>C</b> camera (TV / overhead / chase) · <b>ESC</b> pause · gamepads: left stick + A.</p></div>`);
+    <h3>CONTROLS</h3><p><b>W A S D</b> or <b>ARROWS</b> drive · <b>SPACE</b> / <b>ENTER</b> weapon on/off · <b>C</b> camera (TV / overhead / chase) · <b>P</b> pause (ESC too, outside full screen) · gamepads: left stick + A.</p></div>`);
   el.querySelector('[data-back]').onclick = home;
 }
 
@@ -626,6 +648,7 @@ function lobby(o) {
         if (m.k === 'hello') {
           if (m.build) { if (!GR.validBuild(m.build)) return; GR.register('net1', { ...m.build, name: m.build.name }); m.robot = 'net1'; } else if (!DESIGN_KEYS.includes(m.robot)) return;
           L.friend = m; $('[data-p1]').textContent = m.name; $('[data-r1]').textContent = DESIGNS[m.robot] ? DESIGNS[m.robot].name : '?'; const b = $('[data-go]'); if (b) b.disabled = false; G.net.send({ k: 'lobby', host: o.name, robot: o.robot, rname: DESIGNS[o.robot].name }); }
+        else if (m.k === 'snapr') G.snapReliable = true;   // the guest gets no snapshots over the fast channel
         else if (m.k === 'in') G.guestIn = { thr: +m.thr || 0, turn: +m.turn || 0, weapon: !!m.weapon };
         else if (m.k === 'rematch' && G.mode === 'host' && G.match && G.match.state === 'over') hostStart();
       } else {
@@ -753,7 +776,7 @@ function pause() {
 }
 window.addEventListener('keydown', (e) => {
   if (G.replay) { if (G.replay.skipKey && ['Space', 'Enter', 'Escape', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); G.replay.skipKey(); } return; }
-  if (e.code === 'Escape' || (e.code === 'KeyP' && G.mode !== 'duo')) {
+  if (e.code === 'Escape' || e.code === 'KeyP') {
     if (ui.innerHTML && G.paused) { closeUi(); G.paused = false; input.setEnabled(true); return; }
     if (!ui.innerHTML) pause();
   }
@@ -779,6 +802,9 @@ if (TOUCH) {
 }
 
 // ------------------------------------------------------------------ full screen, menu keys, automatic graphics level
+// in full screen ESC would throw the player out of it: Chrome / Edge / Brave can keep ESC for the game
+// (then you hold ESC to leave full screen); P pauses everywhere
+document.addEventListener('fullscreenchange', () => { try { if (document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {}); else if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch (e) { /* not supported */ } });
 function toggleFull() {
   const d = document;
   if (!d.fullscreenElement) (d.documentElement.requestFullscreen || d.documentElement.webkitRequestFullscreen || (() => {})).call(d.documentElement);

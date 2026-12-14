@@ -6,12 +6,23 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { RoomCore } from '../rooms/src/core.js';
+import { gate } from '../gate/gate.js';
+const GATE = !!process.env.GATE;     // GATE=1: the password page, like on the real site
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const PORT = +(process.argv[2] || 8790);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff': 'font/woff', '.ttf': 'font/ttf', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
 
-const server = http.createServer((req, res) => {
+// run the site's gate on a node request (only with GATE=1)
+async function gated(req, res) {
+  const body = req.method === 'POST' ? await new Promise((ok) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => ok(b)); }) : undefined;
+  const r = await gate(new Request('http://localhost' + req.url, { method: req.method, headers: req.headers, body }));
+  if (!r) return false;
+  res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
+  return true;
+}
+const server = http.createServer(async (req, res) => {
+  if (GATE && await gated(req, res)) return;
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
   const f = path.join(ROOT, p);
@@ -67,6 +78,7 @@ server.on('upgrade', async (req, sock) => {
   const u = new URL(req.url, 'http://x');
   const m = u.pathname.match(/^\/api\/room\/([A-Za-z0-9]{4,8})$/);
   if (!m) { sock.destroy(); return; }
+  if (GATE && await gate(new Request('http://localhost' + req.url, { headers: req.headers }))) { sock.destroy(); return; }
   const code = m[1].toUpperCase();
   let room = rooms.get(code);
   if (!room) {
