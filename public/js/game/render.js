@@ -466,9 +466,13 @@ export class View3D {
     this.sparks.update(dt); this.smoke.update(dt); this.fire.update(dt);
     this.flash.intensity *= Math.max(0, 1 - dt * 14);
     // camera
-    const rs = view.r.map((s) => new THREE.Vector3(s.p[0], s.p[1], s.p[2]));
+    const rs = view.r.map((s) => new THREE.Vector3(s.p[0], s.p[1], s.p[2])).filter((v) => Number.isFinite(v.x + v.y + v.z));
     let tgt, pos;
-    if (this.camMode === 'free' && this.free) { tgt = new THREE.Vector3(...this.free.tgt); pos = new THREE.Vector3(...this.free.pos); }
+    // no robots yet (an online guest before the first picture arrives): keep the camera where it is.
+    // (dividing by zero robots once made the camera NaN for good, and the whole scene stayed black)
+    if (!rs.length && this.camMode !== 'free' && this.camMode !== 'top') { tgt = this.camT.clone(); pos = this.camP.clone(); }
+    if (tgt) { /* kept */ }
+    else if (this.camMode === 'free' && this.free) { tgt = new THREE.Vector3(...this.free.tgt); pos = new THREE.Vector3(...this.free.pos); }
     else if (this.camMode === 'replay' && this.replayCam) {
       // replay shots framing both robots: slow orbit, low at floor level, high above
       const rc = this.replayCam;
@@ -512,6 +516,7 @@ export class View3D {
     const k = this.snapCam ? 1 : 1 - Math.exp(-dt * (this.camMode === 'chase' ? 6 : this.camMode === 'driver' ? 4 : this.camMode === 'replay' ? 3 : 2.5));
     if (this.camMode === 'replay') this.snapCam = false;
     this.camT.lerp(tgt, k); this.camP.lerp(pos, k);
+    if (!Number.isFinite(this.camT.x + this.camT.y + this.camT.z + this.camP.x + this.camP.y + this.camP.z)) { this.camT.set(0, 0, 0); this.camP.set(0, 2.2, 1.6); }
     this.shake *= Math.max(0, 1 - dt * 8);
     const sh = this.shake;
     this.cam.position.set(this.camP.x + (Math.random() - 0.5) * sh, this.camP.y + (Math.random() - 0.5) * sh, this.camP.z + (Math.random() - 0.5) * sh);
